@@ -1,0 +1,16 @@
+{
+  "name": "skill-bound-frontend",
+  "private": true,
+  "version": "3.0.0",
+  "type": "module",
+  "description": "SKILL BOUND browser client (static shell + cached app payload)",
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/build.mjs",
+    "preview": "vite preview",
+    "flist": "node scripts/build.mjs --flist-only"
+  },
+  "devDependencies": {
+    "vite": "^7.1.0"
+  }
+}

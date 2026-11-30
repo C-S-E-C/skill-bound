@@ -1,5 +1,8 @@
 *.zip
-images/effects.backup/
+public/images/effects.backup/
 __pycache__/
 *.bat
 *.py
+node_modules/
+dist/
+.npm-cache/

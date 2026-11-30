@@ -2,7 +2,7 @@
 (function () {
     "use strict";
 
-    const DEFAULT_SRC = "/app_files/music/waiting.mp3";
+    const DEFAULT_SRC = "/music/waiting.mp3";
 
     class AudioController {
         constructor() {

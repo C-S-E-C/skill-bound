@@ -1,4 +1,8 @@
-# Simple workflow for deploying static content to GitHub Pages
+# Builds the Vite project and deploys the artifact to GitHub Pages.
+#
+# The repository itself is no longer the deployable site: `dist/` is, which is
+# why this workflow installs Node, builds, and uploads that directory instead of
+# uploading the checkout.
 name: Deploy static content to Pages
 
 on:
@@ -31,13 +35,28 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          # Upload entire repository
-          path: '.'
+          # Only the build output is published; flist.json is generated here.
+          path: 'dist'
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5

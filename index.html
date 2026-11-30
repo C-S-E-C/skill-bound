@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SKILL BOUND</title>
-    <link rel="manifest" href="pwa/manifest.json">
+    <link rel="manifest" href="/pwa/manifest.json">
     <style>
         html, body, iframe { width: 100%; height: 100%; margin: 0; border: 0; overflow: hidden; }
         body { background: #000; }
@@ -43,6 +43,30 @@
             const stage = document.getElementById("cache-stage");
             const progress = document.getElementById("cache-progress");
             const frame = document.getElementById("app-frame");
+
+            // The dev server injects /@vite/client into this document, so the
+            // bytes it serves can never match the hashes in flist.json. Skip the
+            // precache and the service worker while developing; to exercise the
+            // real bootstrap flow, run `npm run build` and serve `dist/`.
+            // `%MODE%` is substituted by Vite; if this page is served without
+            // Vite the literal text survives and the production path runs.
+            if ("%MODE%" === "development") {
+                console.info(
+                    "[skill-bound] Vite dev mode: precache and service worker are skipped. " +
+                        "Run `npm run build` and serve dist/ (server.bat) to exercise the cache.",
+                );
+                try {
+                    const registrations = await navigator.serviceWorker.getRegistrations();
+                    await Promise.all(registrations.map((registration) => registration.unregister()));
+                } catch (_) {
+                    // Service workers are unavailable; nothing to clean up.
+                }
+                progress.value = 0;
+                frame.src = "/home.html";
+                frame.hidden = false;
+                status.hidden = true;
+                return;
+            }
             const cache = await caches.open("app_files");
             const manifest = await fetch("flist.json", { cache: "no-store" }).then((response) => {
                 if (!response.ok) throw new Error("Unable to load flist.json");
@@ -256,7 +280,7 @@
             await navigator.serviceWorker.register("/sw.js", { scope: "/" });
             await navigator.serviceWorker.ready;
             progress.value = 0;
-            frame.src = "/app_files/index.html";//new URL("/app_files/index.html", location.href).href;
+            frame.src = "/home.html";//new URL("/home.html", location.href).href;
             frame.hidden = false;
             status.hidden = true;
         })().catch((error) => {

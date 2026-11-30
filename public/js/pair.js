@@ -731,7 +731,7 @@ class PairingHandlerClass {
         sessionStorage.setItem("battlePeers", JSON.stringify(snapshot.peerList || []));
         sessionStorage.setItem("battlePlayers", JSON.stringify(snapshot.players || []));
         open(
-            `/app_files/battle.html?matchId=${encodeURIComponent(snapshot.roomId)}` +
+            `/battle.html?matchId=${encodeURIComponent(snapshot.roomId)}` +
             `&battlefield=${encodeURIComponent(snapshot.battlefield || "air.map")}`,
             "_self"
         );
