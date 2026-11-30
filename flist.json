@@ -1,7 +1,7 @@
 {
     "alg": "SHA256",
     "this": {
-        "name": "v4.0",
+        "name": "v4.0p1",
         "id": 13
     },
     "lastRequiredUpdate": 10,
