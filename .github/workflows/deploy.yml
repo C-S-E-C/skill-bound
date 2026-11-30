@@ -3,6 +3,12 @@
 # The repository itself is no longer the deployable site: `dist/` is, which is
 # why this workflow installs Node, builds, and uploads that directory instead of
 # uploading the checkout.
+#
+# Action versions must stay in step. `upload-pages-artifact` moved from the
+# artifact API pinned by v3 to the current one in v5; deploying a v3 artifact
+# with `deploy-pages@v5` fails with "No artifacts named github-pages were found"
+# even though the artifact is visible in the run. Keep both on their current
+# major when bumping either one.
 name: Deploy static content to Pages
 
 on:
@@ -34,10 +40,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -49,10 +55,10 @@ jobs:
         run: npm run build
 
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           # Only the build output is published; flist.json is generated here.
           path: 'dist'
