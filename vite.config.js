@@ -71,11 +71,8 @@ export default defineConfig({
     // <script> tags, no build step), so "esnext" preserves existing behaviour
     // instead of introducing a syntax baseline nobody tested against.
     target: "esnext",
-    // Nothing is bundled: stylesheets and page scripts are served verbatim from
-    // public/, so there is no chunk to minify. Leaving it off keeps a laptop
-    // build byte-identical to CI and avoids depending on the esbuild service.
-    // Turn this on once a page starts importing ES modules.
-    minify: false,
+    minify: true,
+    cssMinify: "lightningcss",
     assetsDir: "assets",
     // Vite must know about public/ so `/css/...` and `/js/...` resolve as public
     // assets instead of emitting "doesn't exist at build time" warnings. The copy

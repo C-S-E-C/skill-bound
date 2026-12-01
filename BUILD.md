@@ -141,8 +141,13 @@ referential, and `dom`, `players`, `selfState` are implicit globals. Vite only
 bundles `type="module"` entries, so the tags are left alone. Converting them is
 the remaining step (see below).
 
-Nothing else is bundled, so `build.minify` stays `false` and a build is
-byte-identical between a laptop and CI.
+Bundled CSS is minified with **lightningcss** (`build.cssMinify`). Vite's default
+`esbuild` needs its helper process, which this environment forbids; lightningcss
+is a native addon and runs in-process. It rewrites `::before` to `:before` and
+drops quotes around simple attribute values — both equivalent CSS.
+
+`build.minify` stays `false` because there is no JavaScript chunk to minify, so a
+build is byte-identical between a laptop and CI.
 
 ## Converting a page to ES modules
 
@@ -152,7 +157,7 @@ byte-identical between a laptop and CI.
    and is bundled. Keep its `@import "./global.css";` so the cascade stays put.
 3. Add the emitted `dist/assets/*.js` to `flist.txt` (`python flist.py` lists it).
 4. Turn `build.minify` back on — `"terser"` runs in-process and needs no esbuild
-   service process.
+   service process. `cssMinify` already does the CSS.
 
 ## Troubleshooting
 
