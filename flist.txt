@@ -11,14 +11,6 @@ v4.1
 /return.html
 /settings.html
 /signup.html
-/css/battle.css
-/css/dashboard.css
-/css/energy.css
-/css/global.css
-/css/index.css
-/css/lang.css
-/css/pair.css
-/css/signup.css
 /data/skills.json
 /images/block.webp
 /images/bushes.webp
@@ -47,3 +39,10 @@ v4.1
 /pwa/manifest.json
 https://assets.r2.syntropica.top/globe.webp
 https://assets.r2.syntropica.top/logo/white.black.svg
+/assets/battle.css
+/assets/dashboard.css
+/assets/global.css
+/assets/home.css
+/assets/lang.css
+/assets/pair.css
+/assets/signup.css

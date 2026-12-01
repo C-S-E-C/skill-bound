@@ -16,7 +16,7 @@ import tkinter as tk
 from tkinter import messagebox
 from urllib.parse import urlparse
 
-from easygui import enterbox
+from easygui import boolbox, enterbox
 
 ROOT = Path(__file__).resolve().parent
 # Candidates come from the build output: those paths are the deployed URLs.
@@ -197,6 +197,23 @@ def main() -> None:
     version = version.strip() or name or "v1"
 
     dropped = sorted(wanted - set(selected))
+
+    # Dropping an entry is permanent: it will not be preselected next time. Ask
+    # before doing it, because a forgotten /maps/*.map only shows up as a broken
+    # battle scene much later.
+    if dropped:
+        listing = "\n".join(dropped[:20])
+        if len(dropped) > 20:
+            listing += f"\n… 共 {len(dropped)} 个"
+        if not boolbox(
+            "以下条目将从 flist.txt 中移除，以后不会再被预选：\n\n"
+            f"{listing}\n\n确定移除吗？",
+            "确认移除",
+            ["移除", "取消"],
+            default_choice="取消",
+            cancel_choice="取消",
+        ):
+            return
 
     lines = [version, *special, *selected, *externals]
     LIST_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

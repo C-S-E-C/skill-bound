@@ -26,20 +26,21 @@ index.html              bootstrapper (Vite entry)
 home.html               app start screen (Vite entry)
 battle.html  dashboard.html  lang.html  login.html  pair.html
 return.html  settings.html  signup.html  inv-demo.html   (Vite entries)
-public/                 everything served verbatim, one directory per URL
-  css/     -> /css/...
-  js/      -> /js/...          shell scripts + page scripts
+public/                 served verbatim, one directory per URL
+  js/      -> /js/...          classic page scripts (not bundled)
   music/   -> /music/...       background track
   data/    -> /data/...
   images/  -> /images/...
   lang/  maps/  pwa/  sw.js  CNAME  dynamic.json
   404.html  getdev.html  mapeditor.html  logout.html
+src/css/                page stylesheets, bundled by Vite
 flist.txt               curated precache list (the only input)
 scripts/                build + manifest code
 ```
 
-Pages sit at the repository root so their URL is their filename. Anything whose
-URL must not move lives in `public/`, and Vite copies that tree untouched.
+Pages sit at the repository root so their URL is their filename. Stylesheets live
+in `src/css/` and are bundled; everything else whose URL must not move lives in
+`public/`, which Vite copies untouched.
 
 `logout.html`, `getdev.html` and `404.html` are not real documents (bare
 `<script>`, stub text), so they are shipped verbatim instead of being Vite
@@ -114,28 +115,41 @@ Consequence: the `confirm("Update to the latest choosable version?")` prompt can
 never fire. Updates are silent and content-driven, which is the path that
 mattered anyway.
 
-## Why stylesheets and page scripts are not bundled
+## Stylesheets and page scripts
 
-Both are served from `public/` on their original URLs:
+**Stylesheets are bundled.** `src/css/*.css` are Vite inputs: each page links one
+of them (`<link rel="stylesheet" href="/src/css/pair.css">`) and Vite emits a
+per-page bundle under `dist/assets/`.
 
-- **Cascade order.** Vite emits per-entry CSS *before* shared CSS, which would
-  turn `global.css -> battle.css` into `battle.css -> global.css`. Those files
-  both style `body`, `*` and `:root`, so the inversion changes the rendered page.
-- **URL stability.** Every precached URL is hash-verified; renaming assets would
-  churn the manifest for no benefit.
-- The page scripts are classic `<script src>` tags sharing globals (`battle.js`
-  and `battle-render.js` are mutually referential). Vite leaves those tags alone.
+The cascade is preserved by `@import`, not by luck. Vite emits per-entry CSS
+*before* shared CSS, so two separate `<link>` tags (`global.css` then
+`pair.css`) would come out as `pair.css` then `global.css` and lose the authored
+order — `global.css` would win on `body`'s `color`. Instead every page
+stylesheet starts with:
 
-Nothing is bundled today, so `build.minify` is `false` and a build is
+```css
+@import "./global.css";
+```
+
+which is inlined at that position, so `global` is always first inside the
+bundle. `global.css` itself stays standalone for the pages that only use it
+(`login.html`, `settings.html`, `return.html`).
+
+**Page scripts are not bundled.** `public/js/*.js` are classic `<script src>`
+tags sharing globals — `battle.js` and `battle-render.js` are mutually
+referential, and `dom`, `players`, `selfState` are implicit globals. Vite only
+bundles `type="module"` entries, so the tags are left alone. Converting them is
+the remaining step (see below).
+
+Nothing else is bundled, so `build.minify` stays `false` and a build is
 byte-identical between a laptop and CI.
 
 ## Converting a page to ES modules
 
 1. Move its script into `src/`, and replace the `<script src>` tags with a single
    `<script type="module" src="/src/....js">`.
-2. Replace the `<link rel="stylesheet">` tags with `import "./page.css"` inside
-   that module. Vite then owns the cascade for that page — check the rendered
-   result, because entry CSS lands before shared CSS.
+2. Leave the stylesheet `<link>` alone — the page CSS already lives in `src/css/`
+   and is bundled. Keep its `@import "./global.css";` so the cascade stays put.
 3. Add the emitted `dist/assets/*.js` to `flist.txt` (`python flist.py` lists it).
 4. Turn `build.minify` back on — `"terser"` runs in-process and needs no esbuild
    service process.
