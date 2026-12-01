@@ -3,8 +3,8 @@
  *
  *   1. Vite emits the HTML documents listed in `vite.config.js`, and copies
  *      `public/` verbatim on top.
- *   2. `flist.json` is generated from the curated list in `flist.txt`, hashed
- *      against the files that actually landed in `dist/`.
+ *   2. `dist/flist.json` is generated from `flist.txt` — the only curated input —
+ *      and hashed against the files that actually landed in `dist/`.
  *
  * Stylesheets and classic `<script src>` tags stay out of the bundle: bundling
  * the CSS would invert the cascade against `global.css`, and converting the
@@ -14,10 +14,9 @@
  * Usage:
  *   node scripts/build.mjs                full build
  *   node scripts/build.mjs --flist-only   regenerate dist/flist.json only
- *   node scripts/build.mjs --sync-repo    also write flist.json back to the repo
  */
 import { realpathSync } from "node:fs";
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -44,7 +43,6 @@ const publicDir = join(root, "public");
 
 const args = new Set(process.argv.slice(2));
 const flistOnly = args.has("--flist-only");
-const syncRepo = args.has("--sync-repo");
 
 /**
  * Local-only leftovers that must never reach the artifact. `effects.backup/` is
@@ -80,22 +78,8 @@ async function runVite() {
 
 async function regenerateManifest() {
   const list = await readSourceList(root);
-  let previous = {};
-  try {
-    previous = JSON.parse(await readFile(join(root, "flist.json"), "utf8"));
-  } catch {
-    // No committed manifest yet: `alg` defaults to SHA256 and the id to 0.
-  }
-
-  const next = await generateManifest({ distDir: dist, list, previous });
+  const next = await generateManifest({ distDir: dist, list });
   const written = await writeManifest(dist, next);
-  if (syncRepo) {
-    await writeFile(
-      join(root, "flist.json"),
-      JSON.stringify(next, null, 4) + "\n",
-      "utf8",
-    );
-  }
   const bytes = next.requiredBytes;
   console.log(
     `flist.json: "${next.this.name}" · ${next.files.length} entries · ` +

@@ -56,12 +56,10 @@ function resolveLocal(distDir, source) {
  * @param {object} options
  * @param {string} options.distDir  Built site root.
  * @param {{name: string, entries: string[]}} options.list  Parsed flist.txt.
- * @param {object} [options.previous]  Existing flist.json, for `alg` and the
- *                                     version id.
  * @returns {Promise<object>} A new manifest object.
  */
-export async function generateManifest({ distDir, list, previous = {} }) {
-  const algorithm = String(previous.alg || "SHA256").toUpperCase();
+export async function generateManifest({ distDir, list }) {
+  const algorithm = "SHA256";
   const files = [];
   let requiredBytes = 0;
 
@@ -95,10 +93,12 @@ export async function generateManifest({ distDir, list, previous = {} }) {
 
   return {
     alg: algorithm,
-    // The version name comes from flist.txt; the numeric id is preserved so the
-    // loader's "update available" prompt does not fire on every deploy.
-    this: { name: list.name, id: Number(previous.this?.id ?? 0) },
-    lastRequiredUpdate: Number(previous.lastRequiredUpdate ?? 0),
+    // The manifest has no committed counterpart any more: `flist.txt` is the only
+    // input. `id` stays at 0 so the loader's optional "update available" prompt
+    // never fires; content changes are caught by the per-file hash check, which
+    // is the path that actually matters.
+    this: { name: list.name, id: 0 },
+    lastRequiredUpdate: 0,
     requiredBytes,
     files,
   };

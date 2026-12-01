@@ -32,6 +32,11 @@ EXTENSIONS = {
 EXCLUDED_PARTS = {".git", "__pycache__", ".DS_Store"}
 GENERATED_FILES = {"flist.json"}
 
+# Entries that are not files in dist/ and therefore can never be selected in the
+# picker. They are carried through untouched. `/` is the loader's alias for
+# index.html and must stay in the list.
+SPECIAL_ENTRIES = ("/",)
+
 
 def source_url(path: Path) -> str:
     return "/" + path.relative_to(DIST).as_posix()
@@ -161,7 +166,12 @@ def main() -> None:
 
     name, entries = read_list()
     externals = [entry for entry in entries if is_external_url(entry)]
-    locals_ = [entry for entry in entries if not is_external_url(entry)]
+    special = [entry for entry in entries if not is_external_url(entry) and entry in SPECIAL_ENTRIES]
+    locals_ = [
+        entry
+        for entry in entries
+        if not is_external_url(entry) and entry not in SPECIAL_ENTRIES
+    ]
 
     paths = candidates()
     if not paths:
@@ -186,17 +196,27 @@ def main() -> None:
         return
     version = version.strip() or name or "v1"
 
-    lines = [version, *selected, *externals]
+    dropped = sorted(wanted - set(selected))
+
+    lines = [version, *special, *selected, *externals]
     LIST_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
-    messagebox.showinfo(
-        "flist",
+    message = (
         f"已写入 {LIST_FILE.name}\n"
         f"版本：{version}\n"
         f"文件：{len(selected)} 个\n"
-        f"外部链接：{len(externals)} 个\n\n"
-        "接着运行 `npm run build` 生成 flist.json。",
+        f"外部链接：{len(externals)} 个\n"
     )
+    if special:
+        message += f"别名：{' '.join(special)}\n"
+    if dropped:
+        message += "\n已移出（取消勾选）：\n" + "\n".join(dropped[:12])
+        if len(dropped) > 12:
+            message += f"\n… 共 {len(dropped)} 个"
+        message += "\n"
+
+    message += "\n接着运行 `npm run build` 生成 flist.json。"
+    messagebox.showinfo("flist", message)
 
 
 if __name__ == "__main__":

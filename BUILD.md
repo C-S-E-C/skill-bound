@@ -13,7 +13,6 @@ page that matches its filename.
 | `npm install` | Install Vite (the only dependency) |
 | `npm run dev` | Vite dev server on <http://localhost:5173> |
 | `npm run build` | Build into `dist/` and generate `dist/flist.json` |
-| `npm run build:sync` | Same, and also rewrite the committed `flist.json` |
 | `npm run flist` | Only regenerate the manifest from an existing `dist/` |
 | `python flist.py` | Pick which files go into `flist.txt` |
 
@@ -35,8 +34,7 @@ public/                 everything served verbatim, one directory per URL
   images/  -> /images/...
   lang/  maps/  pwa/  sw.js  CNAME  dynamic.json
   404.html  getdev.html  mapeditor.html  logout.html
-flist.txt               curated precache list (source of truth)
-flist.json              generated manifest (deployed copy lives in dist/)
+flist.txt               curated precache list (the only input)
 scripts/                build + manifest code
 ```
 
@@ -86,9 +84,9 @@ precached, so the app will need the network for it.
 ### Curating it
 
 ```
-npm run build      # so dist/ reflects current sources
-python flist.py    # pick files, set the version name
-npm run build:sync # regenerate flist.json and update the committed copy
+npm run build     # so dist/ reflects current sources
+python flist.py   # pick files, set the version name
+npm run build     # regenerate dist/flist.json from flist.txt
 ```
 
 `flist.py` scans `dist/`, preselects whatever is already in `flist.txt`, keeps
@@ -100,17 +98,21 @@ cached by `sw.js`.
 
 ## Version fields
 
-`flist.json` carries `this.name`, `this.id` and `lastRequiredUpdate`.
+`flist.txt` is the only input. The generated `dist/flist.json` carries
+`this.name`, `this.id` and `lastRequiredUpdate`:
 
 - **`this.name`** comes from line 1 of `flist.txt`. It is a human label; the
   runtime never displays it.
-- **`this.id`** is preserved from the existing `flist.json` (or `0` on the first
-  build). The loader compares it against `localStorage.curVerId` only to decide
-  whether to show an "update available" prompt — content changes already force a
-  re-download because every file is re-hashed. Edit the committed `flist.json` if
-  you ever want that prompt to fire.
-- **`lastRequiredUpdate`** is preserved the same way. Set it to a lower id to make
-  the loader skip the prompt and update silently.
+- **`this.id`** is always `0`, and **`lastRequiredUpdate`** is always `0`. There
+  is no committed manifest to carry a counter any more, and the loader only used
+  the id to decide whether to show an optional "update available" prompt.
+- Updates no longer depend on those numbers: the loader re-hashes every cached
+  file and forces a download on the first mismatch (`invalidCache` in
+  `index.html`). A first-time visitor is forced by `curVerId` being `null`.
+
+Consequence: the `confirm("Update to the latest choosable version?")` prompt can
+never fire. Updates are silent and content-driven, which is the path that
+mattered anyway.
 
 ## Why stylesheets and page scripts are not bundled
 

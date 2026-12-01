@@ -10,14 +10,30 @@
         body { background: #000; }
         #background-video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
         #app-frame { position: fixed; inset: 0; display: block; z-index: 1; }
-        #cache-status { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 24px; color: #fff; background: rgba(0, 0, 0, .35); font: 14px sans-serif; z-index: 2; }
-        #cache-status[hidden] { display: none; }
-        #cache-info { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 8px; }
-        #cache-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        #cache-stage { flex: 0 0 auto; white-space: nowrap; }
-        #cache-progress { width: 100%; height: 8px; appearance: none; accent-color: #fff; }
-        #cache-progress::-webkit-progress-bar { background: rgba(255, 255, 255, .3); }
-        #cache-progress::-webkit-progress-value { background: #fff; }
+
+        /* Boot console. Fixed area, no scrolling: the tail that fits is drawn,
+           older lines are dropped. */
+        #boot {
+            position: fixed; inset: 0; z-index: 2;
+            display: flex; flex-direction: column;
+            padding: 18px 22px; gap: 10px;
+            background: #000; color: #c9c9c9;
+            font: 13px/1.38 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        }
+        #boot[hidden] { display: none; }
+        #boot-log { flex: 1 1 auto; margin: 0; overflow: hidden; white-space: pre; }
+        #boot-bar { flex: 0 0 auto; margin: 0; white-space: pre; color: #a9b8d0; }
+        .t { color: #5d6570; }
+        .k-boot { color: #d9d9d9; }
+        .k-cache { color: #8fa8c8; }
+        .k-hash { color: #7f9a7f; }
+        .k-delete { color: #d08a3c; }
+        .k-fetch { color: #6fb3d2; }
+        .k-store { color: #7fbf7f; }
+        .k-warn { color: #d0c040; }
+        .k-fail { color: #d05a5a; }
+        .k-ready { color: #9fd39f; }
+        .k-dim { color: #6a6a6a; }
     </style>
     <script src="/js/crypto.min.js"></script>
     <script src="/js/easytier.js"></script>
@@ -27,22 +43,174 @@
 <body>
     <video id="background-video" muted autoplay loop playsinline preload="auto" aria-hidden="true"></video>
     <div id="audio-group"></div>
-    <div id="cache-status">
-        <div id="cache-info">
-            <span id="cache-status-text">Preparing offline cache...</span>
-            <span id="cache-stage">1/3 Check cache</span>
-        </div>
-        <progress id="cache-progress" max="100" value="0"></progress>
+    <div id="boot">
+        <pre id="boot-log"></pre>
+        <pre id="boot-bar"></pre>
     </div>
     <iframe id="app-frame" title="Skill Bound" hidden></iframe>
     <script>
         (async function () {
             "use strict";
-            const status = document.getElementById("cache-status");
-            const statusText = document.getElementById("cache-status-text");
-            const stage = document.getElementById("cache-stage");
-            const progress = document.getElementById("cache-progress");
+
+            const bootEl = document.getElementById("boot");
+            const logEl = document.getElementById("boot-log");
+            const barEl = document.getElementById("boot-bar");
             const frame = document.getElementById("app-frame");
+
+            // █ is U+2588, not ASCII. Set FILL = "#" for a strictly ASCII bar.
+            const FILL = "█";
+            const EMPTY = "-";
+            const SUB_WIDTH = 14;
+            const GROW_MS = 110;
+            // Most precached files are a few KB, so a download can finish before
+            // the bracket has even opened. Keep every task on screen this long so
+            // the grow -> fill sequence is actually visible.
+            const MIN_TASK_MS = 170;
+
+            const t0 = performance.now();
+            const startedAt = new Date();
+
+            function escapeHtml(value) {
+                return String(value).replace(/[&<>]/g, (c) =>
+                    c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;");
+            }
+
+            function stamp() {
+                const seconds = (performance.now() - t0) / 1000;
+                return "[" + seconds.toFixed(3).padStart(8, " ") + "]";
+            }
+
+            function fmtBytes(bytes) {
+                const n = Number(bytes) || 0;
+                if (n < 1024) return n + " B";
+                if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+                return (n / 1048576).toFixed(2) + " MB";
+            }
+
+            function shortHash(value) {
+                const text = String(value || "");
+                return text.length > 16 ? text.slice(0, 16) + "…" : text;
+            }
+
+            const console_ = (() => {
+                const lines = [];
+                let active = null;
+                let budget = 24;
+
+                function measure() {
+                    const style = getComputedStyle(logEl);
+                    const lineHeight = parseFloat(style.lineHeight) || 18;
+                    const height = logEl.clientHeight || window.innerHeight * 0.7;
+                    budget = Math.max(6, Math.floor(height / lineHeight));
+                    paint();
+                }
+
+                // Repainting rebuilds at most `budget` lines, but a download can
+                // fire many progress events per frame; coalesce them.
+                let paintScheduled = false;
+                function paint() {
+                    if (paintScheduled) return;
+                    paintScheduled = true;
+                    requestAnimationFrame(() => {
+                        paintScheduled = false;
+                        const all = active ? lines.concat([active]) : lines;
+                        const tail = all.slice(-budget);
+                        logEl.innerHTML = tail
+                            .map((line) =>
+                                `<span class="t">${escapeHtml(line.stamp)}</span> ` +
+                                `<span class="k-${line.kind}">${escapeHtml(line.text)}</span>`)
+                            .join("\n");
+                    });
+                }
+
+                function line(kind, text) {
+                    lines.push({ kind, text, stamp: stamp() });
+                    // Keep a bounded history even when the layout is not measured yet.
+                    if (lines.length > 4000) lines.splice(0, lines.length - 4000);
+                    paint();
+                }
+
+                let current = null;
+
+                function begin(kind, label) {
+                    const state = { grown: 0, filled: 0, growing: true, suffix: "" };
+                    const started = performance.now();
+
+                    function bracket() {
+                        if (state.growing) return "<" + EMPTY.repeat(state.grown) + ">";
+                        return "<" + FILL.repeat(state.filled) +
+                            EMPTY.repeat(Math.max(0, SUB_WIDTH - state.filled)) + ">";
+                    }
+
+                    function refresh() {
+                        // The grow animation can outlive the task it belongs to.
+                        if (!current) return;
+                        active = {
+                            kind,
+                            stamp: current.stamp,
+                            text: label + " " + bracket() + (state.suffix ? "  " + state.suffix : ""),
+                        };
+                        paint();
+                    }
+
+                    current = { stamp: stamp(), kind, label, state, refresh };
+
+                    function grow() {
+                        if (state.done) return;
+                        const t = Math.min(1, (performance.now() - started) / GROW_MS);
+                        state.grown = Math.round(SUB_WIDTH * t);
+                        if (t >= 1) state.growing = false;
+                        refresh();
+                        if (state.growing) requestAnimationFrame(grow);
+                    }
+                    requestAnimationFrame(grow);
+
+                    return {
+                        /** @param {number} ratio 0..1 */
+                        progress(ratio, suffix) {
+                            if (state.done) return;
+                            state.growing = false;
+                            state.filled = Math.max(0, Math.min(SUB_WIDTH, Math.round(SUB_WIDTH * ratio)));
+                            if (suffix !== undefined) state.suffix = suffix;
+                            refresh();
+                        },
+                        /** Fill the bar to 100% and close the line. */
+                        async end(finalKind, finalText, ratio) {
+                            if (state.done) return;
+                            const elapsed = performance.now() - started;
+                            if (elapsed < MIN_TASK_MS) {
+                                await new Promise((resolve) =>
+                                    setTimeout(resolve, MIN_TASK_MS - elapsed));
+                            }
+                            if (state.done) return;
+                            state.done = true;
+                            state.growing = false;
+                            state.filled = Math.round(SUB_WIDTH * (ratio ?? 1));
+                            active = null;
+                            current = null;
+                            line(finalKind, finalText);
+                        },
+                    };
+                }
+
+                function overall(done, total) {
+                    const pct = total > 0 ? Math.min(1, done / total) : 0;
+                    const width = Math.min(44, Math.max(20, Math.floor(window.innerWidth / 18)));
+                    const filled = Math.round(width * pct);
+                    barEl.textContent =
+                        "overall [" + FILL.repeat(filled) + EMPTY.repeat(width - filled) + "] " +
+                        String(Math.round(pct * 100)).padStart(3, " ") + "%  " +
+                        fmtBytes(done) + " / " + fmtBytes(total);
+                }
+
+                window.addEventListener("resize", measure);
+                requestAnimationFrame(measure);
+
+                return { line, begin, overall, measure };
+            })();
+
+            bootEl.hidden = false;
+            console_.overall(0, 0);
 
             // The dev server injects /@vite/client into this document, so the
             // bytes it serves can never match the hashes in flist.json. Skip the
@@ -51,30 +219,43 @@
             // `%MODE%` is substituted by Vite; if this page is served without
             // Vite the literal text survives and the production path runs.
             if ("%MODE%" === "development") {
-                console.info(
-                    "[skill-bound] Vite dev mode: precache and service worker are skipped. " +
-                        "Run `npm run build` and serve dist/ (server.bat) to exercise the cache.",
-                );
+                console_.line("warn", "dev mode: precache and service worker skipped");
+                console_.line("dim", "run `npm run build` and serve dist/ to test the cache");
                 try {
                     const registrations = await navigator.serviceWorker.getRegistrations();
                     await Promise.all(registrations.map((registration) => registration.unregister()));
                 } catch (_) {
                     // Service workers are unavailable; nothing to clean up.
                 }
-                progress.value = 0;
                 frame.src = "/home.html";
                 frame.hidden = false;
-                status.hidden = true;
+                bootEl.hidden = true;
                 return;
             }
+
+            console_.line("boot", "skillbound bootstrap " + startedAt.toISOString());
             const cache = await caches.open("app_files");
+            console_.line("cache", 'bucket "app_files" opened');
+
+            console_.line("fetch", "/flist.json");
             const manifest = await fetch("flist.json", { cache: "no-store" }).then((response) => {
                 if (!response.ok) throw new Error("Unable to load flist.json");
                 return response.json();
             });
+
+            const manifestFiles = Array.isArray(manifest) ? manifest : manifest.files;
+            if (!Array.isArray(manifestFiles) || manifestFiles.length === 0) {
+                throw new Error("flist.json lists no files");
+            }
             const requiredBytes = Number(manifest.requiredBytes || 0);
             const progressBytes = Math.max(requiredBytes, 1);
-            const manifestFiles = Array.isArray(manifest) ? manifest : manifest.files;
+            console_.line(
+                "cache",
+                'manifest "' + (manifest.this?.name ?? "?") + '" · ' +
+                manifestFiles.length + " files · " + fmtBytes(requiredBytes),
+            );
+            console_.overall(0, requiredBytes);
+
             function cacheKey(file) { return new URL(file.source, location.href).href; }
             function downloadSource(file) { return file.url || file.source; }
             function isImageSource(file) {
@@ -96,6 +277,7 @@
             };
             const hashFunction = hashFunctions[algorithm];
             if (!hashFunction) throw new Error("Unsupported manifest hash algorithm: " + algorithm);
+
             async function hashResponse(response) {
                 const bytes = await response.arrayBuffer();
                 return hashFunction(CryptoJS.lib.WordArray.create(bytes)).toString();
@@ -105,6 +287,8 @@
                 const contentType = String(response.headers.get("content-type") || "").toLowerCase();
                 return contentType.startsWith("text/plain") || !contentType;
             }
+
+            console_.line("hash", "checking " + manifestFiles.length + " cached files (" + algorithm + ")");
             async function hasInvalidCache() {
                 if (!Array.isArray(manifestFiles) || !manifestFiles.length) return true;
                 for (const file of manifestFiles) {
@@ -116,13 +300,22 @@
                 return false;
             }
             const invalidCache = await hasInvalidCache();
+            console_.line(
+                "hash",
+                invalidCache ? "cache incomplete or stale -> update required" : "cache valid, no download needed",
+            );
 
             async function doupdate(manifest) {
                 const files = Array.isArray(manifest) ? manifest : manifest.files;
                 if (!Array.isArray(files) || !files.length) throw new Error("Invalid flist.json");
+
                 const wanted = new Set(files.map((file) => new URL(file.source, location.href).href));
                 const oldRequests = await cache.keys();
-                await Promise.all(oldRequests.filter((request) => !wanted.has(request.url)).map((request) => cache.delete(request)));
+                const stale = oldRequests.filter((request) => !wanted.has(request.url));
+                for (const request of stale) {
+                    console_.line("delete", new URL(request.url).pathname + "  (not in manifest)");
+                }
+                await Promise.all(stale.map((request) => cache.delete(request)));
 
                 function megabytes(bytes) { return (bytes / 1048576).toFixed(2) + " MB"; }
                 function filename(file) {
@@ -154,15 +347,15 @@
                 async function hashResponse(response) {
                     return hashBytes(await response.arrayBuffer());
                 }
-                async function downloadWithProgress(file, index, cachedBytesRef) {
+                async function downloadWithProgress(file, index, cachedBytesRef, task) {
                     const source = new URL(downloadSource(file), location.href).href;
                     const response = await fetch(source, { cache: "no-store" });
                     if (!response.ok) throw new Error("Unable to download " + file.source);
                     if (!response.body) {
                         const bytes = new Uint8Array(await response.arrayBuffer());
                         cachedBytesRef.value += bytes.byteLength;
-                        progress.value = Math.min(100, cachedBytesRef.value / progressBytes * 100);
-                        statusText.textContent = megabytes(cachedBytesRef.value) + " / " + megabytes(requiredBytes) + " [" + (index + 1) + "/" + files.length + "] " + filename(file);
+                        console_.overall(cachedBytesRef.value, progressBytes);
+                        task.progress(1);
                         return { bytes, contentType: response.headers.get("content-type") || "" };
                     }
                     const reader = response.body.getReader();
@@ -175,9 +368,11 @@
                         chunks.push(step.value);
                         loaded += step.value.byteLength;
                         cachedBytesRef.value += step.value.byteLength;
-                        progress.value = Math.min(100, cachedBytesRef.value / progressBytes * 100);
-                        const part = total > 0 ? megabytes(loaded) + " / " + megabytes(total) : megabytes(loaded);
-                        statusText.textContent = part + " [" + (index + 1) + "/" + files.length + "] " + filename(file);
+                        console_.overall(cachedBytesRef.value, progressBytes);
+                        // Without a content-length the bar tracks the grow phase
+                        // only; the store line still reports the final size.
+                        const ratio = total > 0 ? loaded / total : 0;
+                        task.progress(ratio, fmtBytes(loaded) + (total > 0 ? " / " + fmtBytes(total) : ""));
                     }
                     const bytes = new Uint8Array(loaded);
                     let offset = 0;
@@ -189,7 +384,7 @@
                 }
 
                 // Remove stale, missing, or corrupted entries before downloading replacements.
-                stage.textContent = "1/3 Check cache";
+                console_.line("cache", "phase 1/3  check");
                 for (const file of files) {
                     const target = new URL(file.source, location.href).href;
                     const cached = await cache.match(target);
@@ -198,6 +393,10 @@
                     const invalidType = needsContentTypeRepair(file, cached);
                     const actualHash = expectedHash ? await hashResponse(cached.clone()) : "";
                     if (invalidType || (expectedHash && actualHash !== expectedHash)) {
+                        console_.line(
+                            "delete",
+                            file.source + "  " + (invalidType ? "bad content-type" : "hash " + shortHash(actualHash) + " != " + shortHash(expectedHash)),
+                        );
                         await cache.delete(target);
                     }
                 }
@@ -208,23 +407,32 @@
                     const cached = await cache.match(target);
                     if (cached) cachedBytes += await responseBytes(cached);
                 }
-                stage.textContent = "2/3 Download";
+                console_.overall(cachedBytes, progressBytes);
+
+                console_.line("cache", "phase 2/3  download");
                 for (let index = 0; index < files.length; index += 1) {
                     const file = files[index];
                     const target = new URL(file.source, location.href).href;
                     const expectedHash = String(file.hash || "").toLowerCase();
+
                     let cached = await cache.match(target);
-                    let verified = !!cached;
+                    const alreadyOk = cached && !needsContentTypeRepair(file, cached) &&
+                        (!expectedHash || await hashResponse(cached.clone()) === expectedHash);
+                    if (alreadyOk) continue;
+
+                    let verified = false;
                     let actualHash = "missing";
                     let lastError = "download failed";
                     for (let attempt = 1; attempt <= 3 && !verified; attempt += 1) {
+                        const task = console_.begin("fetch", file.source);
                         try {
                             const cachedBytesRef = { value: cachedBytes };
-                            const downloaded = await downloadWithProgress(file, index, cachedBytesRef);
+                            const downloaded = await downloadWithProgress(file, index, cachedBytesRef, task);
                             const downloadedHash = expectedHash ? await hashBytes(downloaded.bytes) : "";
                             actualHash = downloadedHash || "unchecked";
                             if (expectedHash && downloadedHash !== expectedHash) {
-                                lastError = `hash mismatch: got ${downloadedHash}`;
+                                lastError = "hash mismatch: got " + downloadedHash;
+                                await task.end("warn", file.source + "  attempt " + attempt + "/3  " + shortHash(downloadedHash) + " != " + shortHash(expectedHash), 0);
                                 continue;
                             }
                             const headers = downloaded.contentType
@@ -234,19 +442,20 @@
                             cached = await cache.match(target);
                             cachedBytes = cachedBytesRef.value;
                             verified = true;
+                            await task.end("store", file.source + "  " + shortHash(downloadedHash) + "  " + fmtBytes(downloaded.bytes.byteLength));
                         } catch (error) {
                             lastError = error.message || String(error);
+                            await task.end("fail", file.source + "  attempt " + attempt + "/3  " + lastError, 0);
                         }
                     }
                     if (!verified) {
                         await cache.delete(target);
                         throw new Error(`${file.source} failed after 3 attempts: expected ${expectedHash || "download success"}, got ${actualHash}; ${lastError}`);
                     }
-                    progress.value = Math.min(100, cachedBytes / progressBytes * 100);
-                    statusText.textContent = megabytes(cachedBytes) + " / " + megabytes(requiredBytes) + " [" + (index + 1) + "/" + files.length + "] " + filename(file);
+                    console_.overall(cachedBytes, progressBytes);
                 }
-                stage.textContent = "3/3 Verify";
-                progress.value = 0;
+
+                console_.line("cache", "phase 3/3  verify");
                 for (let index = 0; index < files.length; index += 1) {
                     const file = files[index];
                     const target = new URL(file.source, location.href).href;
@@ -261,7 +470,7 @@
                     if (!verified) {
                         throw new Error(`${algorithm} mismatch for ${file.source}: expected ${expectedHash || "valid cache entry"}, got ${actualHash}`);
                     }
-                    statusText.textContent = "[" + (index + 1) + "/" + files.length + "] " + filename(file);
+                    console_.line("hash", file.source + "  " + shortHash(actualHash) + "  ok");
                 }
                 localStorage.setItem("curVerId", String(manifest.this?.id ?? 0));
             }
@@ -277,17 +486,30 @@
             } else if (currentVersion < latestVersion && confirm("Update to the latest choosable version?")) {
                 await doupdate(manifest);
             }
+
+            console_.line("fetch", "/sw.js");
             await navigator.serviceWorker.register("/sw.js", { scope: "/" });
             await navigator.serviceWorker.ready;
-            progress.value = 0;
-            frame.src = "/home.html";//new URL("/home.html", location.href).href;
+            console_.line("cache", "service worker active");
+
+            console_.overall(requiredBytes, requiredBytes);
+            console_.line("ready", "cache verified · " + fmtBytes(requiredBytes));
+            console_.line("boot", "loading /home.html");
+
+            frame.src = "/home.html";
             frame.hidden = false;
-            status.hidden = true;
+            bootEl.hidden = true;
         })().catch((error) => {
             console.error("Cache bootstrap failed:", error);
-            document.getElementById("cache-status-text").textContent = "Cache error: " + error.message;
-            document.getElementById("cache-stage").textContent = "Error";
-            document.getElementById("cache-progress").value = 0;
+            const logEl = document.getElementById("boot-log");
+            if (logEl) {
+                const seconds = (performance.now() / 1000).toFixed(3);
+                logEl.insertAdjacentHTML(
+                    "beforeend",
+                    `\n<span class="t">[${seconds.padStart(8, " ")}]</span> ` +
+                    `<span class="k-fail">fail     ${String(error?.message || error).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]))}</span>`,
+                );
+            }
         });
     </script>
 </body>
