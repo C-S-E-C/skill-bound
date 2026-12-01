@@ -40,10 +40,6 @@ v4.0p1
 /js/shell.js
 /js/signup.js
 /js/translate.js
-/maps/1.map
-/maps/2.map
-/maps/air.map
-/maps/index.json
 /music/waiting.mp3
 /pwa/icons/192.png
 /pwa/icons/512.png
