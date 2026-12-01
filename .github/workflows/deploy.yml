@@ -4,11 +4,14 @@
 # why this workflow installs Node, builds, and uploads that directory instead of
 # uploading the checkout.
 #
-# Action versions must stay in step. `upload-pages-artifact` moved from the
-# artifact API pinned by v3 to the current one in v5; deploying a v3 artifact
-# with `deploy-pages@v5` fails with "No artifacts named github-pages were found"
-# even though the artifact is visible in the run. Keep both on their current
-# major when bumping either one.
+# Build and deploy are separate jobs on purpose. `deploy-pages` looks the
+# artifact up through the Actions API for the whole run, and doing the upload in
+# its own job is the variant that keeps working when a single-job run reports
+# "No artifacts named github-pages were found" even though the artifact is
+# visible in the run.
+#
+# `actions: read` is required for that lookup; without it the API call fails and
+# the action reports the same message.
 name: Deploy static content to Pages
 
 on:
@@ -24,6 +27,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 # Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
 # However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
@@ -32,18 +36,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Single deploy job since we're just deploying
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Setup Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
@@ -54,15 +54,29 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Check output
+        run: |
+          test -f dist/index.html || { echo "dist/index.html missing"; exit 1; }
+          test -f dist/flist.json || { echo "dist/flist.json missing"; exit 1; }
+          du -sh dist
+          find dist -type f | wc -l
+
       - name: Setup Pages
-        uses: actions/configure-pages@v6
+        uses: actions/configure-pages@v5
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@v3
         with:
           # Only the build output is published; flist.json is generated here.
           path: 'dist'
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
