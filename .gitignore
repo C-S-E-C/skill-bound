@@ -1,8 +1,7 @@
 *.zip
 public/images/effects.backup/
 __pycache__/
-*.bat
-*.py
 node_modules/
 dist/
 .npm-cache/
+.tool-versions

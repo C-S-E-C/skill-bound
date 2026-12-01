@@ -1,193 +1,111 @@
 /**
- * Regenerate `flist.json` from the contents of `dist/`.
+ * Build `flist.json` from the curated list in `flist.txt`.
  *
- * The manifest is the bootstrap loader's precache list: every entry is
- * downloaded, hash-verified, and stored in the `app_files` CacheStorage bucket
- * before the app iframe is allowed to start. Paths must therefore describe the
- * *deployed* tree, not the repository tree.
+ * `flist.txt` is the source of truth and is meant to be edited (or regenerated
+ * with `python flist.py`):
  *
- * Version fields (`alg`, `this`, `lastRequiredUpdate`) are preserved from the
- * committed manifest so that version bumps stay an explicit human decision.
+ *     v4.0p1
+ *     /
+ *     /index.html
+ *     /js/shell.js
+ *     /music/waiting.mp3
+ *     https://assets.r2.syntropica.top/logo/white.black.svg
+ *
+ * The first non-empty line is the version name. Every following line is either a
+ * deployment path (`/...`, resolved inside `dist/`) or an absolute URL, which is
+ * carried into the manifest without a hash. Blank lines and `#` comments are
+ * ignored.
+ *
+ * `flist.json` itself stays a generated artifact: same shape as before, one hash
+ * per local file, so the bootstrap loader and its SHA256 verification are
+ * unchanged.
  */
 import { createHash } from "node:crypto";
-import { readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { join, posix, relative, sep } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const EXTERNAL = /^https?:\/\//i;
 
 /**
- * Directories whose contents ship inside the precache manifest.
- *
- * `/assets/` holds everything Vite emitted (bundled CSS, and later any module
- * chunks), so it has to be precached alongside the verbatim trees.
+ * @param {string} root Repository root.
+ * @returns {Promise<{name: string, entries: string[]}>}
  */
-const INCLUDED_PREFIXES = [
-  "/assets/",
-  "/css/",
-  "/js/",
-  "/data/",
-  "/music/",
-  "/maps/",
-  "/pwa/",
-];
+export async function readSourceList(root) {
+  const text = await readFile(join(root, "flist.txt"), "utf8");
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
 
-/** Exact files precached from the repository root. */
-const INCLUDED_FILES = new Set(["/", "/index.html"]);
-
-/** Top-level pages. They are served from the repository root. */
-const INCLUDED_ROOT_PAGE = /^\/[^/]+\.html$/;
-
-/**
- * Pages that exist but are not part of the shipped app payload: the error page,
- * the two developer tools, and the inventory demo scratch page.
- */
-const EXCLUDED_SOURCES = new Set([
-  "/404.html",
-  "/getdev.html",
-  "/mapeditor.html",
-  "/inv-demo.html",
-]);
-
-/**
- * `images/` is ~423MB and deliberately *not* precached; only the four tile
- * sprites the battle renderer needs at startup are listed.
- */
-const INCLUDED_IMAGE = /^\/images\/(?:ground|bushes|water|block)\.webp$/;
-
-const SUPPORTED_EXTENSIONS = new Set([
-  ".html", ".css", ".js", ".mjs", ".json", ".map",
-  ".mp3", ".wav", ".ogg", ".m4a", ".aac",
-  ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".ico",
-  ".mp4", ".webm", ".mov", ".mkv",
-]);
-
-export function toManifestPath(root, absolutePath) {
-  return "/" + relative(root, absolutePath).split(sep).join("/");
-}
-
-function isPrecached(manifestPath) {
-  if (EXCLUDED_SOURCES.has(manifestPath)) return false;
-  if (INCLUDED_FILES.has(manifestPath)) return true;
-  if (INCLUDED_ROOT_PAGE.test(manifestPath)) return true;
-  if (INCLUDED_IMAGE.test(manifestPath)) return true;
-  return INCLUDED_PREFIXES.some((prefix) => manifestPath.startsWith(prefix));
-}
-
-function hasSupportedExtension(manifestPath) {
-  return SUPPORTED_EXTENSIONS.has(posix.extname(manifestPath).toLowerCase());
-}
-
-async function walk(directory, out = []) {
-  const entries = await readdir(directory, { withFileTypes: true });
-  for (const entry of entries) {
-    const full = join(directory, entry.name);
-    if (entry.isDirectory()) {
-      await walk(full, out);
-    } else if (entry.isFile()) {
-      out.push(full);
-    }
+  if (lines.length === 0) {
+    throw new Error(
+      "flist.txt is empty: the first line must be the version name.",
+    );
   }
-  return out;
+
+  const [name, ...entries] = lines;
+  return { name, entries };
 }
 
-function hashFile(algorithm, bytes) {
-  return createHash(algorithm.toLowerCase()).update(bytes).digest("hex");
-}
-
-/**
- * Keep the order of sources that already exist in the manifest (so diffs stay
- * readable), then append newly discovered files in a stable order.
- */
-function orderSources(found, previousOrder) {
-  const foundSet = new Set(found);
-  const ordered = previousOrder.filter((source) => foundSet.has(source));
-  const seen = new Set(ordered);
-  const appended = [...foundSet]
-    .filter((source) => !seen.has(source))
-    .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
-  return [...ordered, ...appended];
+function resolveLocal(distDir, source) {
+  const relative = source === "/" ? "index.html" : source.replace(/^\/+/, "");
+  return join(distDir, relative);
 }
 
 /**
  * @param {object} options
- * @param {string} options.distDir   Built site root.
- * @param {object} options.manifest  The committed manifest (source of version fields).
+ * @param {string} options.distDir  Built site root.
+ * @param {{name: string, entries: string[]}} options.list  Parsed flist.txt.
+ * @param {object} [options.previous]  Existing flist.json, for `alg` and the
+ *                                     version id.
  * @returns {Promise<object>} A new manifest object.
  */
-export async function generateManifest({ distDir, manifest }) {
-  const algorithm = String(manifest.alg || "SHA256").toUpperCase();
-  const files = Array.isArray(manifest.files) ? manifest.files : [];
+export async function generateManifest({ distDir, list, previous = {} }) {
+  const algorithm = String(previous.alg || "SHA256").toUpperCase();
+  const files = [];
+  let requiredBytes = 0;
 
-  const previousOrder = files
-    .map((entry) => entry.source)
-    .filter((source) => typeof source === "string");
-
-  // Externally hosted cache entries are authored by hand; carry them over
-  // untouched. Older entries keep the URL in `source`, newer ones in `url`.
-  const external = files.filter((entry) => {
-    const url = typeof entry.url === "string" ? entry.url : entry.source;
-    return typeof url === "string" && /^\s*https?:\/\//i.test(url);
-  });
-
-  const absoluteFiles = await walk(distDir);
-  const available = new Map();
-  for (const absolute of absoluteFiles) {
-    const manifestPath = toManifestPath(distDir, absolute);
-    if (!hasSupportedExtension(manifestPath) || !isPrecached(manifestPath)) {
+  for (const source of list.entries) {
+    if (EXTERNAL.test(source)) {
+      files.push({ source, hash: "" });
       continue;
     }
-    available.set(manifestPath, absolute);
+
+    let bytes;
+    try {
+      bytes = await readFile(resolveLocal(distDir, source));
+    } catch {
+      throw new Error(
+        `flist.txt lists ${source}, but it is not in ${distDir}. ` +
+          "Run `npm run build` first, or drop the line.",
+      );
+    }
+
+    files.push({
+      source,
+      hash: createHash(algorithm.toLowerCase()).update(bytes).digest("hex"),
+    });
+    // The "/" alias points at index.html, which is already counted separately.
+    if (source !== "/") requiredBytes += bytes.byteLength;
   }
 
-  // The "/" alias refers to index.html; it is cached but excluded from the
-  // byte total, matching checkflist.py's accounting.
-  if (available.has("/index.html")) {
-    available.set("/", available.get("/index.html"));
+  if (files.length === 0) {
+    throw new Error("flist.txt lists no files, refusing to write an empty manifest.");
   }
 
-  // Refuse to publish a manifest for a missing or half-built output. Without
-  // this, pointing `--flist-only` at an empty `dist/` silently produces a
-  // manifest that contains nothing but the external URLs, and the bootstrap
-  // loader would then wipe its cache down to those two entries.
-  const REQUIRED = ["/index.html", "/home.html", "/js/shell.js"];
-  const missing = REQUIRED.filter((source) => !available.has(source));
-  if (missing.length > 0) {
-    throw new Error(
-      `Refusing to write flist.json: ${distDir} is missing ${missing.join(", ")}. ` +
-        "Run `npm run build` first — `npm run flist` only re-hashes an existing build.",
-    );
-  }
-
-  const orderedSources = orderSources([...available.keys()], previousOrder);
-
-  const result = [];
-  let requiredBytes = 0;
-  for (const source of orderedSources) {
-    const absolute = available.get(source);
-    const bytes = await readFile(absolute);
-    const size = (await stat(absolute)).size;
-    result.push({ source, hash: hashFile(algorithm, bytes) });
-    if (source !== "/") requiredBytes += size;
-  }
-
-  // Preserve externally hosted cache entries exactly as authored.
-  result.push(...external.map((entry) => ({ ...entry })));
-
-  const next = {
+  return {
     alg: algorithm,
-    this: { ...(manifest.this || {}) },
-    lastRequiredUpdate: Number(manifest.lastRequiredUpdate || 0),
+    // The version name comes from flist.txt; the numeric id is preserved so the
+    // loader's "update available" prompt does not fire on every deploy.
+    this: { name: list.name, id: Number(previous.this?.id ?? 0) },
+    lastRequiredUpdate: Number(previous.lastRequiredUpdate ?? 0),
     requiredBytes,
-    files: result,
+    files,
   };
-
-  return next;
 }
 
 export async function writeManifest(distDir, manifest) {
   const target = join(distDir, "flist.json");
-  await writeFile(
-    target,
-    JSON.stringify(manifest, null, 4) + "\n",
-    "utf8",
-  );
+  await writeFile(target, JSON.stringify(manifest, null, 4) + "\n", "utf8");
   return target;
 }

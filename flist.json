@@ -5,79 +5,55 @@
         "id": 13
     },
     "lastRequiredUpdate": 10,
-    "requiredBytes": 7661504,
+    "requiredBytes": 7661747,
     "files": [
         {
-            "source": "/js/crypto.min.js",
-            "hash": "682b9407eecf484e4b6b9dbc1953647eb78e5b5d2855d6d09d12b17289b4de63"
-        },
-        {
-            "source": "/js/easytier.js",
-            "hash": "fbd330dad9f8d92c810480e314d7dc382ff2aed1bf0aa2b8ec9399f3e8f1dd01"
-        },
-        {
-            "source": "/js/shell.js",
-            "hash": "4af185dc2d9a529dfca133ba7f22504cbbe077427b00e956511c357c3781e1f5"
-        },
-        {
-            "source": "/js/audioHandler.js",
-            "hash": "7a9bed7c8de0d133c467b5a5a94b3f4543df4dae2e4a5a913d3f35f9854c9821"
-        },
-        {
-            "source": "/maps/1.map",
-            "hash": "100c6520dca6fb8c7b3c19f978af5c26da98601fa86770d1c48cb9529109d7d6"
-        },
-        {
-            "source": "/maps/2.map",
-            "hash": "e4bb99ddd7de68f79093f400585db78b0cb80c7c8e21a41531240dca45888317"
-        },
-        {
-            "source": "/maps/air.map",
-            "hash": "e00839aade1cb8bae2468b5efc0ce40dc7650e417d973ad64c279534c33dc466"
-        },
-        {
-            "source": "/maps/index.json",
-            "hash": "6b5a09829efa076c94016232d89ee164f928c2dc516d4bd92ba39d98801e576a"
-        },
-        {
-            "source": "/images/ground.webp",
-            "hash": "45f555de6bacdc5ce2085505f4bf7899576b46ddb9709c9bbb743a5d75b73aa0"
-        },
-        {
-            "source": "/images/bushes.webp",
-            "hash": "67a87d49fedc263d9fcb6c2e701d5fc24c89187d93c60f7b2949c7644a871b78"
-        },
-        {
-            "source": "/images/water.webp",
-            "hash": "1dd00584dc07939f9be9700e622f54affc110a67ad16d5ad96ff26b73741f1d2"
-        },
-        {
-            "source": "/images/block.webp",
-            "hash": "280671bc81417cd5437adca115e46505b636b8ae70d22002c2acc3dfe9158855"
-        },
-        {
-            "source": "/index.html",
-            "hash": "cb3ed9d40b716f5a1275bae13bcd208a5209c2ab8375cc4883036853a03aa6c9"
-        },
-        {
-            "source": "/pwa/icons/192.png",
-            "hash": "bbd669e1d0f4c12c2a0fe6cccba42eb9b1c70670ba5ab96e2d151de905b73342"
-        },
-        {
-            "source": "/pwa/icons/512.png",
-            "hash": "ba736c56fffd8b55b888a043d399f5fdbf3a0d9131e0a4a63c1a5f3fdbdaa20c"
-        },
-        {
-            "source": "/pwa/manifest.json",
-            "hash": "51c96879cb259c719ba066869f3fd13d545255ef41962cff5d5b1c0a853d8840"
-        },
-        {
             "source": "/",
-            "hash": "cb3ed9d40b716f5a1275bae13bcd208a5209c2ab8375cc4883036853a03aa6c9"
+            "hash": "f867fb97382cb32e1c8bcc674ce74e54f7457626c0d09c55348d0463874f69df"
         },
         {
             "source": "/battle.html",
             "hash": "f8c92029b7e41cdc7ccbfb128f1559db7edbb04fbd8c8a01a6d0e7a7c1b11370"
+        },
+        {
+            "source": "/dashboard.html",
+            "hash": "43f416eab417066538749fc317ece1c4f6ecd984310e38aec0a2e4b0207019f1"
+        },
+        {
+            "source": "/home.html",
+            "hash": "bbbca287fb42f66c0248a338ab0aa4d95d5d47917dd4cf41f466ba9a46f6effe"
+        },
+        {
+            "source": "/index.html",
+            "hash": "f867fb97382cb32e1c8bcc674ce74e54f7457626c0d09c55348d0463874f69df"
+        },
+        {
+            "source": "/lang.html",
+            "hash": "09330cb02f274ca54a88302d454ab5a9515d848e39d7d567a92e0df2fd2429c3"
+        },
+        {
+            "source": "/login.html",
+            "hash": "d044177282745d2ab3779486d4383cfadd92d396eeae4790c3c95a67df79d4ac"
+        },
+        {
+            "source": "/logout.html",
+            "hash": "caafa4ca25054cb2d1d2ddd427f2f7ac821a3600d5ef72983815653c1a2150c6"
+        },
+        {
+            "source": "/pair.html",
+            "hash": "39596eb782107dbe62dd5787f068a6a710a040aaa4f04277a4cf2b87327e7ab3"
+        },
+        {
+            "source": "/return.html",
+            "hash": "7f2acae986b55e49b2b8657417e4f0c9735705fdfceaededafc81eb717f65148"
+        },
+        {
+            "source": "/settings.html",
+            "hash": "966ceb3405acb58eb94437a2a88271a765ef6a72792aee6092a227767a1e3a11"
+        },
+        {
+            "source": "/signup.html",
+            "hash": "e4adf609930865b6684f26d3fd6e0b29cf5d811e53b7dfedf9b56a84e59aad5b"
         },
         {
             "source": "/css/battle.css",
@@ -112,16 +88,28 @@
             "hash": "652422f958b5ef46db9447d273bfccae04419ddc9241e8de2d7e562aef31abb8"
         },
         {
-            "source": "/dashboard.html",
-            "hash": "43f416eab417066538749fc317ece1c4f6ecd984310e38aec0a2e4b0207019f1"
-        },
-        {
             "source": "/data/skills.json",
             "hash": "2ecd84357d8494d396893df3e6eed01998691d257cc5b1061fe10dd0ac41555f"
         },
         {
-            "source": "/home.html",
-            "hash": "bbbca287fb42f66c0248a338ab0aa4d95d5d47917dd4cf41f466ba9a46f6effe"
+            "source": "/images/block.webp",
+            "hash": "280671bc81417cd5437adca115e46505b636b8ae70d22002c2acc3dfe9158855"
+        },
+        {
+            "source": "/images/bushes.webp",
+            "hash": "67a87d49fedc263d9fcb6c2e701d5fc24c89187d93c60f7b2949c7644a871b78"
+        },
+        {
+            "source": "/images/ground.webp",
+            "hash": "45f555de6bacdc5ce2085505f4bf7899576b46ddb9709c9bbb743a5d75b73aa0"
+        },
+        {
+            "source": "/images/water.webp",
+            "hash": "1dd00584dc07939f9be9700e622f54affc110a67ad16d5ad96ff26b73741f1d2"
+        },
+        {
+            "source": "/js/audioHandler.js",
+            "hash": "7a9bed7c8de0d133c467b5a5a94b3f4543df4dae2e4a5a913d3f35f9854c9821"
         },
         {
             "source": "/js/basic.js",
@@ -140,8 +128,16 @@
             "hash": "e83303d39bd3f5938c7da7daecf95b5987ccaea7f4bff8af2690477df2715517"
         },
         {
+            "source": "/js/crypto.min.js",
+            "hash": "682b9407eecf484e4b6b9dbc1953647eb78e5b5d2855d6d09d12b17289b4de63"
+        },
+        {
             "source": "/js/dashboard.js",
             "hash": "66e5bcb259b5d17c15ce6bca39376f56694347be1253888f8d392e85135d4f34"
+        },
+        {
+            "source": "/js/easytier.js",
+            "hash": "fbd330dad9f8d92c810480e314d7dc382ff2aed1bf0aa2b8ec9399f3e8f1dd01"
         },
         {
             "source": "/js/energy.js",
@@ -168,6 +164,10 @@
             "hash": "e897c57569fc02b1815058de1df98f8ba8efe859ccd54c2e0f6d89ec7e666bfd"
         },
         {
+            "source": "/js/shell.js",
+            "hash": "4af185dc2d9a529dfca133ba7f22504cbbe077427b00e956511c357c3781e1f5"
+        },
+        {
             "source": "/js/signup.js",
             "hash": "e7b7c5dcdf899c7b558afe626290368dde3949307a34004f32b935cb563295fb"
         },
@@ -176,43 +176,43 @@
             "hash": "30c44f77048f1387aa857e073072d6ba266fb9c195b085b4249d75c7c6fa323d"
         },
         {
-            "source": "/lang.html",
-            "hash": "09330cb02f274ca54a88302d454ab5a9515d848e39d7d567a92e0df2fd2429c3"
+            "source": "/maps/1.map",
+            "hash": "100c6520dca6fb8c7b3c19f978af5c26da98601fa86770d1c48cb9529109d7d6"
         },
         {
-            "source": "/login.html",
-            "hash": "d044177282745d2ab3779486d4383cfadd92d396eeae4790c3c95a67df79d4ac"
+            "source": "/maps/2.map",
+            "hash": "e4bb99ddd7de68f79093f400585db78b0cb80c7c8e21a41531240dca45888317"
         },
         {
-            "source": "/logout.html",
-            "hash": "caafa4ca25054cb2d1d2ddd427f2f7ac821a3600d5ef72983815653c1a2150c6"
+            "source": "/maps/air.map",
+            "hash": "e00839aade1cb8bae2468b5efc0ce40dc7650e417d973ad64c279534c33dc466"
+        },
+        {
+            "source": "/maps/index.json",
+            "hash": "6b5a09829efa076c94016232d89ee164f928c2dc516d4bd92ba39d98801e576a"
         },
         {
             "source": "/music/waiting.mp3",
             "hash": "4988d816003a8659960eab0d750fc7132c60ec743b2fb5b8036e511a753497a4"
         },
         {
-            "source": "/pair.html",
-            "hash": "39596eb782107dbe62dd5787f068a6a710a040aaa4f04277a4cf2b87327e7ab3"
+            "source": "/pwa/icons/192.png",
+            "hash": "bbd669e1d0f4c12c2a0fe6cccba42eb9b1c70670ba5ab96e2d151de905b73342"
         },
         {
-            "source": "/return.html",
-            "hash": "7f2acae986b55e49b2b8657417e4f0c9735705fdfceaededafc81eb717f65148"
+            "source": "/pwa/icons/512.png",
+            "hash": "ba736c56fffd8b55b888a043d399f5fdbf3a0d9131e0a4a63c1a5f3fdbdaa20c"
         },
         {
-            "source": "/settings.html",
-            "hash": "966ceb3405acb58eb94437a2a88271a765ef6a72792aee6092a227767a1e3a11"
-        },
-        {
-            "source": "/signup.html",
-            "hash": "e4adf609930865b6684f26d3fd6e0b29cf5d811e53b7dfedf9b56a84e59aad5b"
-        },
-        {
-            "source": "https://assets.r2.syntropica.top/logo/white.black.svg",
-            "hash": ""
+            "source": "/pwa/manifest.json",
+            "hash": "51c96879cb259c719ba066869f3fd13d545255ef41962cff5d5b1c0a853d8840"
         },
         {
             "source": "https://assets.r2.syntropica.top/globe.webp",
+            "hash": ""
+        },
+        {
+            "source": "https://assets.r2.syntropica.top/logo/white.black.svg",
             "hash": ""
         }
     ]

@@ -71,10 +71,10 @@ export default defineConfig({
     // <script> tags, no build step), so "esnext" preserves existing behaviour
     // instead of introducing a syntax baseline nobody tested against.
     target: "esnext",
-    // Nothing is bundled yet: stylesheets and page scripts are served verbatim
-    // from public/, so there is no chunk to minify. Leaving minification off
-    // keeps `npm run build` byte-identical between a laptop and CI (and avoids
-    // depending on the esbuild service). Turn it on once pages import modules.
+    // Nothing is bundled: stylesheets and page scripts are served verbatim from
+    // public/, so there is no chunk to minify. Leaving it off keeps a laptop
+    // build byte-identical to CI and avoids depending on the esbuild service.
+    // Turn this on once a page starts importing ES modules.
     minify: false,
     assetsDir: "assets",
     // Vite must know about public/ so `/css/...` and `/js/...` resolve as public

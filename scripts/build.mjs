@@ -2,10 +2,9 @@
  * Production build.
  *
  *   1. Vite emits the HTML documents listed in `vite.config.js`, and copies
- *      `public/` verbatim on top. This is where any future
- *      `<script type="module">` / `import` gets bundled.
- *   2. flist.json is regenerated from the resulting tree so the bootstrap
- *      loader's hashes always describe what is actually deployed.
+ *      `public/` verbatim on top.
+ *   2. `flist.json` is generated from the curated list in `flist.txt`, hashed
+ *      against the files that actually landed in `dist/`.
  *
  * Stylesheets and classic `<script src>` tags stay out of the bundle: bundling
  * the CSS would invert the cascade against `global.css`, and converting the
@@ -23,7 +22,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import viteConfig from "../vite.config.js";
-import { generateManifest, writeManifest } from "./gen-flist.mjs";
+import {
+  generateManifest,
+  readSourceList,
+  writeManifest,
+} from "./gen-flist.mjs";
 
 // Same canonicalisation as vite.config.js: a mapped drive must not yield two
 // spellings of the same path, or Vite's ids and the copied output disagree.
@@ -48,7 +51,10 @@ const syncRepo = args.has("--sync-repo");
  * an untracked 438 MB scratch copy that is absent from a CI checkout; excluding
  * it keeps a laptop build identical to the deployed one.
  */
-const EXCLUDED_PATHS = [/[\\/]effects\.backup([\\/]|$)/, /[\\/]\.DS_Store$/];
+const EXCLUDED_PATHS = [
+  /[\\/]effects\.backup([\\/]|$)/,
+  /[\\/]\.DS_Store$/,
+];
 
 function isExcluded(source) {
   return EXCLUDED_PATHS.some((pattern) => pattern.test(source));
@@ -73,8 +79,15 @@ async function runVite() {
 }
 
 async function regenerateManifest() {
-  const manifest = JSON.parse(await readFile(join(root, "flist.json"), "utf8"));
-  const next = await generateManifest({ distDir: dist, manifest });
+  const list = await readSourceList(root);
+  let previous = {};
+  try {
+    previous = JSON.parse(await readFile(join(root, "flist.json"), "utf8"));
+  } catch {
+    // No committed manifest yet: `alg` defaults to SHA256 and the id to 0.
+  }
+
+  const next = await generateManifest({ distDir: dist, list, previous });
   const written = await writeManifest(dist, next);
   if (syncRepo) {
     await writeFile(
@@ -85,7 +98,8 @@ async function regenerateManifest() {
   }
   const bytes = next.requiredBytes;
   console.log(
-    `flist.json: ${next.files.length} entries, ${(bytes / 1048576).toFixed(2)} MB -> ${written}`,
+    `flist.json: "${next.this.name}" · ${next.files.length} entries · ` +
+      `${(bytes / 1048576).toFixed(2)} MB -> ${written}`,
   );
 }
 

@@ -12,34 +12,31 @@ page that matches its filename.
 | --- | --- |
 | `npm install` | Install Vite (the only dependency) |
 | `npm run dev` | Vite dev server on <http://localhost:5173> |
-| `npm run build` | Build into `dist/` and regenerate `dist/flist.json` |
+| `npm run build` | Build into `dist/` and generate `dist/flist.json` |
+| `npm run build:sync` | Same, and also rewrite the committed `flist.json` |
 | `npm run flist` | Only regenerate the manifest from an existing `dist/` |
+| `python flist.py` | Pick which files go into `flist.txt` |
 
-`npm run flist` never builds. If `dist/` is empty or missing it now fails loudly
-instead of writing a manifest that lists nothing but the external URLs. Run
-`npm run build` whenever page or asset files change.
-
-`npm run dev` serves the pages directly and skips the bootstrapper's precache and
-service worker: the dev server injects `/@vite/client` into `index.html`, so the
-served bytes never match the hashes in `flist.json`. The check is driven by
-Vite's `%MODE%` HTML substitution. To exercise the real cache/update flow, run
-`npm run build` and open the built site (`server.bat` serves `dist/`).
+`npm run flist` never builds. If a path listed in `flist.txt` is missing from
+`dist/`, it fails with the exact path instead of writing a short manifest.
 
 ## Layout
 
 ```
 index.html              bootstrapper (Vite entry)
-home.html               app start screen (Vite entry) — was app_files/index.html
+home.html               app start screen (Vite entry)
 battle.html  dashboard.html  lang.html  login.html  pair.html
 return.html  settings.html  signup.html  inv-demo.html   (Vite entries)
 public/                 everything served verbatim, one directory per URL
   css/     -> /css/...
   js/      -> /js/...          shell scripts + page scripts
-  music/   -> /music/...
+  music/   -> /music/...       background track
   data/    -> /data/...
   images/  -> /images/...
   lang/  maps/  pwa/  sw.js  CNAME  dynamic.json
   404.html  getdev.html  mapeditor.html  logout.html
+flist.txt               curated precache list (source of truth)
+flist.json              generated manifest (deployed copy lives in dist/)
 scripts/                build + manifest code
 ```
 
@@ -55,29 +52,80 @@ entries.
 `scripts/build.mjs` runs two steps:
 
 1. **Vite emits the HTML entries** listed in `vite.config.js` and copies
-   `public/` verbatim to `dist/`. Any future `<script type="module">` or
-   `import` is bundled from here. `public/images/effects.backup/` is excluded:
-   it is a 438 MB untracked scratch copy that a CI checkout does not have, and
+   `public/` verbatim to `dist/`. `public/images/effects.backup/` is excluded: it
+   is a 438 MB untracked scratch copy that a CI checkout does not have, and
    excluding it keeps a laptop build identical to the deployed one.
-2. **`flist.json` is regenerated from `dist/`** — every precached file is
-   re-hashed against the algorithm recorded in the manifest.
+2. **`flist.json` is generated from `flist.txt`** — every listed path is hashed
+   against the file that landed in `dist/`.
 
-`images/` is 423 MB and deliberately *not* precached: only the four tile sprites
+## The precache list
+
+`flist.txt` is the hand-edited source of truth. First non-empty line is the
+version name; every following line is one path or URL:
+
+```
+v4.0p1
+/
+/index.html
+/home.html
+/css/global.css
+/js/shell.js
+/music/waiting.mp3
+https://assets.r2.syntropica.top/logo/white.black.svg
+```
+
+- a line starting with `/` is a deployment path, resolved inside `dist/`;
+- a line starting with `http://` or `https://` is carried into the manifest
+  without a hash (it is fetched from a CDN at runtime);
+- blank lines and `#` comments are ignored;
+- the order is preserved in `flist.json`.
+
+Nothing is included implicitly — if a file is not in `flist.txt` it is not
+precached, so the app will need the network for it.
+
+### Curating it
+
+```
+npm run build      # so dist/ reflects current sources
+python flist.py    # pick files, set the version name
+npm run build:sync # regenerate flist.json and update the committed copy
+```
+
+`flist.py` scans `dist/`, preselects whatever is already in `flist.txt`, keeps
+the existing order, preserves external URLs and writes the list back.
+
+`images/` is 423 MB and deliberately never precached: only the four tile sprites
 the renderer needs at startup are listed. The rest is fetched on demand and
 cached by `sw.js`.
 
-## Why stylesheets and page scripts are not bundled yet
+## Version fields
+
+`flist.json` carries `this.name`, `this.id` and `lastRequiredUpdate`.
+
+- **`this.name`** comes from line 1 of `flist.txt`. It is a human label; the
+  runtime never displays it.
+- **`this.id`** is preserved from the existing `flist.json` (or `0` on the first
+  build). The loader compares it against `localStorage.curVerId` only to decide
+  whether to show an "update available" prompt — content changes already force a
+  re-download because every file is re-hashed. Edit the committed `flist.json` if
+  you ever want that prompt to fire.
+- **`lastRequiredUpdate`** is preserved the same way. Set it to a lower id to make
+  the loader skip the prompt and update silently.
+
+## Why stylesheets and page scripts are not bundled
 
 Both are served from `public/` on their original URLs:
 
 - **Cascade order.** Vite emits per-entry CSS *before* shared CSS, which would
   turn `global.css -> battle.css` into `battle.css -> global.css`. Those files
   both style `body`, `*` and `:root`, so the inversion changes the rendered page.
-  Keeping the stylesheets out of the bundler preserves the authored order.
 - **URL stability.** Every precached URL is hash-verified; renaming assets would
   churn the manifest for no benefit.
 - The page scripts are classic `<script src>` tags sharing globals (`battle.js`
   and `battle-render.js` are mutually referential). Vite leaves those tags alone.
+
+Nothing is bundled today, so `build.minify` is `false` and a build is
+byte-identical between a laptop and CI.
 
 ## Converting a page to ES modules
 
@@ -86,39 +134,23 @@ Both are served from `public/` on their original URLs:
 2. Replace the `<link rel="stylesheet">` tags with `import "./page.css"` inside
    that module. Vite then owns the cascade for that page — check the rendered
    result, because entry CSS lands before shared CSS.
-3. Turn `build.minify` back on in `vite.config.js` once there is a chunk to
-   minify.
-
-## Version bumps
-
-`flist.json` carries `this.id` / `lastRequiredUpdate`. The bootstrap loader
-forces a re-download when the cached files fail their hash check, so content
-changes apply without a bump — but bump `this.id` whenever you want the version
-stored in `localStorage.curVerId` to advance.
-
-`npm run build` preserves those fields from the committed `flist.json`; it only
-rewrites hashes and `requiredBytes`.
-
-The two Python helpers now work against the new layout:
-
-- `python flist.py` curates the precache list from `dist/` (run `npm run build`
-  first) and rewrites `flist.json`.
-- `python checkflist.py` resolves each manifest source against `dist/`, then
-  `public/`, then the repository root, and repairs stale hashes.
+3. Add the emitted `dist/assets/*.js` to `flist.txt` (`python flist.py` lists it).
+4. Turn `build.minify` back on — `"terser"` runs in-process and needs no esbuild
+   service process.
 
 ## Troubleshooting
 
 - **`parse5 error code missing-whitespace-between-attributes`** — Vite parses the
   pages strictly, browsers do not. It points at the exact offset; usually a
-  missing space between two attributes. Fix the HTML rather than disabling Vite.
+  missing space between two attributes.
 - **`No matching HTML proxy module found from ...`** — the same file was resolved
   under two spellings, typically a mapped drive (`subst A:\ D:\...`). Both
   `vite.config.js` and `scripts/build.mjs` canonicalise the project root with
-  `realpathSync.native` (which follows a subst mapping) to prevent this.
-- **`Refusing to write flist.json`** — `dist/` is missing or half-built. Run
-  `npm run build`; `npm run flist` only re-hashes an existing build.
+  `realpathSync.native` (which follows a subst mapping).
+- **`flist.txt lists ... but it is not in dist`** — a listed file was removed or
+  never built. Drop the line or rebuild.
 
 ## Deployment
 
 `.github/workflows/deploy.yml` runs `npm ci`, `npm run build`, and uploads
-`dist/` to GitHub Pages. The artifact is ~431 MB, of which 423 MB is `images/`.
+`dist/` to GitHub Pages. The artifact is ~424 MB, of which 423 MB is `images/`.
