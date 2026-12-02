@@ -1,14 +1,19 @@
 /**
  * Control plane: Cloudflare Worker + Durable Object.
  *
- * One WebSocket per room carries membership, WebRTC signalling and the pairing
- * packets that used to go through EasyTier. Peer ids are numbers assigned by the
- * Worker because `pair.js` uses them as Map keys and formats them into the room
- * code (`0x` + 8 hex + 2 hex).
+ * The client holds exactly one credential — a session token. It never knows a
+ * room id: the server owns matching, routing and rematches, so addressing a room
+ * from the browser would leak internal topology and break the moment the server
+ * moves a player to another room.
  *
- * The public shape deliberately matches the old `window.easytier` so `pair.js`
- * and `battle.js` keep working: `PacketType`, `send`, `broadcast`, `status`,
- * `scanPeerIds`, `on("packet")`. What changed is the backend and the transport.
+ * The only room-ish value the client sees is the *player-facing* join code
+ * (`0x` + 8 hex + 2 hex), which exists to be shared with friends.
+ *
+ * Business data never touches this socket. `send` / `broadcast` are forwarded to
+ * the data plane (src/net/rtc.js), which uses one RTCDataChannel per peer.
+ *
+ * Peer ids are numbers because `pair.js` uses them as Map keys and formats them
+ * into that join code.
  *
  * Contract: see cfworkers.md.
  */
@@ -32,12 +37,17 @@ export const PacketFlags = Object.freeze({
 });
 
 /** Override with localStorage.cfworker = "https://your-worker.example". */
-const DEFAULT_BASE = "https://skillbound.<your-subdomain>.workers.dev";
-const ROOM_ID_KEY = "skillbound";
-const TOKEN_KEY = "skillbound-token";
+const DEFAULT_BASE = "https://skillbound.api.syntropica.top";
+const TOKEN_KEY = "cfToken";
 
 function baseUrl() {
   return (localStorage.getItem("cfworker") || DEFAULT_BASE).replace(/\/+$/, "");
+}
+
+function bytesToPacket(payload) {
+  const view = payload instanceof Uint8Array ? payload : new Uint8Array(payload);
+  if (view.length === 0) return { type: 0, payload: new Uint8Array(0), encrypted: false };
+  return { type: view[0], payload: view.subarray(1), encrypted: false };
 }
 
 const listeners = new Map();
@@ -82,7 +92,7 @@ export function receivePacket(from, data) {
   emit("packet", { ...bytesToPacket(data), from: Number(from), peerId: Number(from) });
 }
 
-/** Called by rtc.js when a channel opens, so the lobby can flush queued packets. */
+/** Called by rtc.js when a channel opens. */
 export function channelOpen(peerId) {
   emit("channel-open", { peerId: Number(peerId) });
 }
@@ -98,12 +108,6 @@ const state = {
 let socket = null;
 let token = localStorage.getItem(TOKEN_KEY) || null;
 let pingTimer = null;
-
-function bytesToPacket(payload) {
-  const view = payload instanceof Uint8Array ? payload : new Uint8Array(payload);
-  if (view.length === 0) return { type: 0, payload: new Uint8Array(0), encrypted: false };
-  return { type: view[0], payload: view.subarray(1), encrypted: false };
-}
 
 async function request(path, { method = "GET", body } = {}) {
   const response = await fetch(baseUrl() + path, {
@@ -127,12 +131,10 @@ async function request(path, { method = "GET", body } = {}) {
   return data;
 }
 
-function remember(roomId, newToken) {
-  if (newToken) {
-    token = newToken;
-    localStorage.setItem(TOKEN_KEY, newToken);
-  }
-  if (roomId) sessionStorage.setItem(ROOM_ID_KEY, roomId);
+function rememberToken(next) {
+  if (!next) return;
+  token = next;
+  localStorage.setItem(TOKEN_KEY, next);
 }
 
 function applyRoom(payload) {
@@ -142,9 +144,13 @@ function applyRoom(payload) {
   }
 }
 
-function openSocket(roomId) {
+/**
+ * The socket is addressed by token, not by room. The server resolves the token
+ * to a room and forwards to that Durable Object.
+ */
+function openSocket() {
   return new Promise((resolve, reject) => {
-    const url = new URL(`/rooms/${encodeURIComponent(roomId)}/ws`, baseUrl());
+    const url = new URL("/ws", baseUrl());
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     if (token) url.searchParams.set("token", token);
 
@@ -188,7 +194,11 @@ function handleServerMessage(message, pending = {}) {
       state.localPeerId = Number(message.peerId);
       applyRoom(message);
       emit("state", { connected: true, localPeerId: state.localPeerId });
-      emit("room", { room: state.room, you: { peerId: state.localPeerId }, peers: [...state.peers.values()] });
+      emit("room", {
+        room: state.room,
+        you: { peerId: state.localPeerId },
+        peers: [...state.peers.values()],
+      });
       emit("peer-observed", [...state.peers.keys()]);
       for (const peerId of state.peers.keys()) {
         if (dataPlane) void dataPlane.connect(peerId);
@@ -234,7 +244,7 @@ function handleServerMessage(message, pending = {}) {
   }
 }
 
-function send(message) {
+function write(message) {
   if (!socket || socket.readyState !== WebSocket.OPEN) return false;
   socket.send(JSON.stringify(message));
   return true;
@@ -245,18 +255,13 @@ export const net = {
   PacketFlags,
 
   /**
-   * Re-open the room socket after a page navigation. `pair.js` had a live socket;
-   * `battle.html` is a new document, so it has to resume from the stored room.
-   *
-   * With no stored room it allocates one, so the pairing page can call
-   * `connect()` the way it used to call `easytier.connect()` and still end up
-   * with a room to talk in. The lobby then narrows the group client-side.
+   * Resume the session after a page navigation, or start one if there is none.
+   * `pair.js` calls this the way it used to call `easytier.connect()`.
    */
   async connect() {
     if (state.connected) return;
 
-    const roomId = sessionStorage.getItem(ROOM_ID_KEY);
-    if (!roomId) {
+    if (!token) {
       await net.findPerson({
         mode: "2vs2",
         teamMode: "random",
@@ -266,9 +271,16 @@ export const net = {
       return;
     }
 
-    const snapshot = await request(`/rooms/${encodeURIComponent(roomId)}`);
-    applyRoom(snapshot);
-    await openSocket(roomId);
+    const session = await request("/session").catch(() => null);
+    if (!session) {
+      // Token expired or the room is gone: fall back to a fresh match.
+      token = null;
+      localStorage.removeItem(TOKEN_KEY);
+      await net.findPerson({ mode: "2vs2" });
+      return;
+    }
+    applyRoom(session);
+    await openSocket();
   },
 
   async disconnect() {
@@ -277,7 +289,6 @@ export const net = {
     state.connected = false;
     state.room = null;
     state.peers = new Map();
-    sessionStorage.removeItem(ROOM_ID_KEY);
   },
 
   /** Find a room with a free slot, or create one. */
@@ -286,11 +297,10 @@ export const net = {
       method: "POST",
       body: { mode, teamMode, battlefield, name, capacity },
     });
+    rememberToken(result.token);
     state.localPeerId = Number(result.you?.peerId ?? 0);
-    remember(result.room?.id, result.token);
     applyRoom({ room: result.room, peers: result.peers || [] });
-    await openSocket(result.room.id);
-    // The hello frame carries the authoritative peer list; wait for it.
+    await openSocket();
     await new Promise((resolve) => {
       if (state.connected && state.localPeerId) return resolve();
       const stop = on("room", () => {
@@ -305,30 +315,33 @@ export const net = {
     return result;
   },
 
-  async joinRoom(roomId, code) {
-    const result = await request(`/rooms/${encodeURIComponent(roomId)}/join`, {
+  /** Join by the player-facing code (`0x...`), not by an internal room id. */
+  async join(code) {
+    const result = await request("/join", {
       method: "POST",
-      body: { code },
+      body: { code: String(code).trim().toUpperCase() },
     });
+    rememberToken(result.token);
     state.localPeerId = Number(result.you?.peerId ?? 0);
-    remember(result.room?.id, result.token);
     applyRoom({ room: result.room, peers: result.peers || [] });
-    await openSocket(result.room.id);
+    await openSocket();
     return result;
   },
 
-  async leaveRoom() {
-    const roomId = state.room?.id;
-    if (roomId) await request(`/rooms/${encodeURIComponent(roomId)}/leave`, { method: "POST" }).catch(() => {});
+  async leave() {
+    await request("/leave", { method: "POST" }).catch(() => {});
     await net.disconnect();
   },
 
-  async getRoom(roomId) {
-    return request(`/rooms/${encodeURIComponent(roomId)}`);
+  /** Session snapshot, used to resume after a reload. */
+  async session() {
+    return request("/session");
   },
 
   async getIce() {
-    return request("/ice").catch(() => ({ iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] }));
+    return request("/ice").catch(() => ({
+      iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }],
+    }));
   },
 
   /** Compatibility: the pairing page only needs the ids it can talk to. */
@@ -369,11 +382,11 @@ export const net = {
 
   /** WebRTC signalling, used by src/net/rtc.js. */
   signal(to, data) {
-    return send({ type: "signal", to: Number(to), data });
+    return write({ type: "signal", to: Number(to), data });
   },
 
   ready(ready) {
-    return send({ type: "ready", ready: Boolean(ready) });
+    return write({ type: "ready", ready: Boolean(ready) });
   },
 
   on,
@@ -382,7 +395,7 @@ export const net = {
 
 export function setPingInterval(ms = 25000) {
   clearInterval(pingTimer);
-  pingTimer = setInterval(() => send({ type: "ping" }), ms);
+  pingTimer = setInterval(() => write({ type: "ping" }), ms);
 }
 
 // `public/js/runtime.js` forwards globals into the iframe, and the page scripts

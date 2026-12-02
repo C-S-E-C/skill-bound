@@ -40,7 +40,7 @@ WebRTC 的 SDP/ICE。**所有业务数据——配对包、对战帧——都走
 
 ```
 Base:   https://<worker-domain>
-Socket: wss://<worker-domain>/rooms/:roomId/ws?token=...
+Socket: wss://<worker-domain>/ws?token=...
 ```
 
 全部 JSON，`Content-Type: application/json`。
@@ -110,31 +110,36 @@ Socket: wss://<worker-domain>/rooms/:roomId/ws?token=...
 - `room.code` — `formatRoomCode()` 的输出，全大写。
 - `peers` — **不含自己**。
 
-## POST /rooms
+## POST /join
 
-直接建房，不参与匹配。请求同 `/findperson`，响应 `201`，`peers` 为空数组。
+用玩家可见的房间码加入。**不接受内部房间 id** —— 客户端不该知道那个。
 
-## POST /rooms/:roomId/join
+```json
+{ "code": "0x123456780A2A" }
+```
 
-按房间码加入。请求 `{ "code": "0x123456780A2A" }`。
-响应 `200`；房间不存在 `404`，满员 `409`，码不对 `400 invalid_code`。
+响应 `200`，与 `/findperson` 同结构。房间不存在 `404`，满员 `409`，码不对
+`400 invalid_code`。
 
-## POST /rooms/:roomId/leave
+## POST /leave
 
-响应 `204`。房主离开时房间交给下一个 peer；房间空了由 DO 自行销毁。
+`Authorization` 头带 token。响应 `204`。房主离开时房间交给下一个 peer；房间空了
+由 DO 自行销毁。
 
-## GET /rooms/:roomId
+## GET /session
 
-重连后恢复用：
+重连后恢复用。**这是客户端唯一会调用的"读"接口**，token 决定读哪个房间：
 
 ```json
 {
-  "room": { "id": "...", "mode": "2vs2", "capacity": 4, "battlefield": "air.map" },
+  "room": { "mode": "2vs2", "capacity": 4, "battlefield": "air.map" },
   "peers": [
     { "peerId": 305419896, "name": "Player", "team": "A", "ready": true, "host": true }
   ]
 }
 ```
+
+房间已被回收时返回 `404 room_not_found`，客户端应重新 `/findperson`。
 
 ## GET /ice
 
@@ -151,7 +156,7 @@ Socket: wss://<worker-domain>/rooms/:roomId/ws?token=...
 **这一步很重要**：对称 NAT 下 P2P 打不通，没有 TURN 就有一部分玩家永远连不上
 （通常 5–15%）。既然坚持"数据不走 Worker"，退路只能是 TURN，而 TURN 按流量计费。
 
-## WebSocket /rooms/:roomId/ws
+## WebSocket /ws
 
 **只承载成员事件和信令。不转发任何业务数据。**
 
@@ -205,6 +210,18 @@ Socket: wss://<worker-domain>/rooms/:roomId/ws?token=...
 ## Durable Object
 
 一个房间一个实例，`idFromName(roomId)`。
+
+**roomId 只存在于服务端。** 客户端只持有一个 token，Worker 用一张映射表
+（KV 或 D1，`token -> roomId`）把它解析成 DO 的 `idFromName` 参数：
+
+```js
+const session = await env.SESSIONS.get(token, { type: "json" });
+const id = env.ROOM.idFromName(session.roomId);
+return env.ROOM.get(id).fetch(request);
+```
+
+这样服务端可以在不通知客户端的情况下换房（重开一局、合并空房），客户端不会
+失联。同时房间 id 无法被枚举。
 
 ```
 RoomDurableObject
