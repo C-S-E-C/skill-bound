@@ -1,122 +1,360 @@
 /* ============================================
-   Global Styles - Shared across all pages
+   SKILL BOUND — shared visual system
+   --------------------------------------------
+   Palette: cold neon on near-black. Panels are flat, borders are thin and
+   luminous, radii are tight, labels are tracked uppercase. Everything is driven
+   by the tokens below so a page stylesheet only has to place content.
    ============================================ */
 
 * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
-
 }
 
-html, body {
+:root {
+    /* surfaces */
+    --ui-bg: #05070d;
+    --ui-bg-soft: #0a0e18;
+    --ui-surface: rgba(11, 16, 28, 0.86);
+    --ui-surface-solid: #0b101c;
+    --ui-raise: rgba(255, 255, 255, 0.04);
+
+    /* lines */
+    --ui-border: rgba(125, 168, 226, 0.18);
+    --ui-border-strong: rgba(56, 232, 255, 0.55);
+    --ui-hairline: rgba(255, 255, 255, 0.06);
+
+    /* text */
+    --ui-text: #e6efff;
+    --ui-muted: #77869f;
+    --ui-dim: #4a566b;
+
+    /* accents */
+    --ui-primary: #38e8ff;
+    --ui-primary-strong: #0fb6d4;
+    --ui-accent: #a78bfa;
+    --ui-danger: #ff5d73;
+    --ui-ok: #5eead4;
+    --ui-gold: #ffb347;
+
+    /* shape */
+    --ui-radius: 5px;
+    --ui-radius-lg: 8px;
+    --ui-shadow: 0 28px 90px rgba(0, 0, 0, 0.6);
+    --ui-glow: 0 0 28px rgba(56, 232, 255, 0.22);
+    --ui-glow-strong: 0 0 34px rgba(56, 232, 255, 0.38);
+
+    --ui-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --ui-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+
+html,
+body {
     height: 100%;
     width: 100%;
 }
 
-body {
-    font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-    color: #e0e0e0;
-    overflow: hidden;
-}
-
-noscript {
-    background-color: #fff3cd;
-    border: 1px solid #ffeeba;
-    padding: 20px;
-    border-radius: 5px;
-    text-align: center;
-}
-
-/* Modern Simple UI foundation */
-:root {
-    --ui-bg: #0b1020;
-    --ui-bg-soft: #11182b;
-    --ui-surface: rgba(20, 29, 49, 0.86);
-    --ui-surface-solid: #151e33;
-    --ui-border: rgba(148, 163, 184, 0.2);
-    --ui-border-strong: rgba(96, 165, 250, 0.55);
-    --ui-text: #f4f7fb;
-    --ui-muted: #9aa8bd;
-    --ui-primary: #60a5fa;
-    --ui-primary-strong: #3b82f6;
-    --ui-accent: #a78bfa;
-    --ui-danger: #fb7185;
-    --ui-radius: 10px;
-    --ui-shadow: 0 20px 60px rgba(0, 0, 0, 0.32);
-}
-
+/* Ambient backdrop: horizon glow + faint engineering grid + vignette.
+   Lives on <html> so page stylesheets stay free to use body::before. */
 html {
     background: var(--ui-bg);
 }
 
-body {
-    color: var(--ui-text);
-    background: var(--ui-bg);
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    letter-spacing: normal;
+html::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(56, 232, 255, 0.1), transparent 70%),
+        radial-gradient(ellipse 60% 50% at 85% 110%, rgba(167, 139, 250, 0.08), transparent 70%),
+        linear-gradient(rgba(125, 168, 226, 0.04) 1px, transparent 1px) 0 0 / 100% 44px,
+        linear-gradient(90deg, rgba(125, 168, 226, 0.04) 1px, transparent 1px) 0 0 / 44px 100%;
 }
+
+html::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+body {
+    position: relative;
+    z-index: 1;
+    color: var(--ui-text);
+    background: transparent;
+    font-family: var(--ui-font);
+    font-size: 15px;
+    line-height: 1.5;
+    letter-spacing: 0.01em;
+    overflow: hidden;
+}
+
+/* ---------- type ---------- */
+
+h1,
+h2,
+h3,
+h4 {
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ui-text);
+}
+
+h1 { font-size: clamp(1.5rem, 4vw, 2.25rem); }
+h2 { font-size: clamp(1.15rem, 2.4vw, 1.5rem); }
+h3 { font-size: 1rem; color: var(--ui-primary); }
+
+p { color: var(--ui-muted); }
+
+small,
+.ui-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--ui-dim);
+}
+
+code,
+kbd,
+.ui-num {
+    font-family: var(--ui-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- controls ---------- */
 
 button,
 input,
-select {
-    font: inherit;
-}
-
-button,
 select,
-input[type="text"],
-input[type="search"] {
-    border-radius: var(--ui-radius);
+textarea {
+    font: inherit;
+    color: inherit;
 }
 
 button {
-    border: 1px solid transparent;
+    position: relative;
+    padding: 11px 20px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    background: linear-gradient(180deg, var(--ui-raise), transparent);
+    color: var(--ui-text);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
     cursor: pointer;
-    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+    transition: border-color 160ms ease, background-color 160ms ease,
+        box-shadow 160ms ease, transform 160ms ease, color 160ms ease;
+}
+
+button::after {
+    /* thin illuminated edge that warms up on hover */
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    box-shadow: var(--ui-glow);
+    transition: opacity 180ms ease;
+}
+
+button:hover {
+    border-color: var(--ui-border-strong);
+    color: #fff;
+    background: linear-gradient(180deg, rgba(56, 232, 255, 0.12), transparent);
+}
+
+button:hover::after { opacity: 1; }
+
+button:active { transform: translateY(1px); }
+
+button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+    transform: none;
+    box-shadow: none;
+}
+
+button:disabled::after { opacity: 0; }
+
+/* The primary call to action, wherever it appears. */
+#start-game,
+#continue,
+#sign-up-button,
+#fight,
+#start-fight {
+    background: linear-gradient(180deg, rgba(56, 232, 255, 0.22), rgba(15, 182, 212, 0.14));
+    border-color: var(--ui-border-strong);
+    color: #eafdff;
+    text-shadow: 0 0 12px rgba(56, 232, 255, 0.5);
+    animation: ui-pulse 3.2s ease-in-out infinite;
+}
+
+#start-game:hover,
+#continue:hover,
+#sign-up-button:hover,
+#fight:hover,
+#start-fight:hover {
+    background: linear-gradient(180deg, rgba(56, 232, 255, 0.38), rgba(15, 182, 212, 0.22));
+    box-shadow: var(--ui-glow-strong);
+}
+
+input[type="text"],
+input[type="search"],
+input[type="password"],
+input:not([type]),
+textarea {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    background: rgba(4, 7, 14, 0.85);
+    color: var(--ui-text);
+    font-family: var(--ui-mono);
+    letter-spacing: 0.04em;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+input::placeholder { color: var(--ui-dim); letter-spacing: 0.08em; }
+
+input:hover,
+select:hover { border-color: rgba(125, 168, 226, 0.35); }
+
+input:focus,
+select:focus,
+textarea:focus {
+    outline: none;
+    border-color: var(--ui-primary);
+    box-shadow: 0 0 0 1px rgba(56, 232, 255, 0.35), var(--ui-glow);
+}
+
+select {
+    padding: 11px 16px;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface-solid);
+    color: var(--ui-text);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
-    outline: 3px solid rgba(96, 165, 250, 0.28);
-    outline-offset: 2px;
+select:focus-visible,
+a:focus-visible {
+    outline: 2px solid var(--ui-primary);
+    outline-offset: 3px;
 }
 
-button:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-}
-
-::selection {
-    color: #fff;
-    background: rgba(96, 165, 250, 0.4);
-}
+/* ---------- panels ---------- */
 
 .loading-page {
     display: grid;
     place-items: center;
     padding: 24px;
-    background:
-        radial-gradient(circle at 20% 15%, rgba(96, 165, 250, 0.18), transparent 34%),
-        radial-gradient(circle at 85% 85%, rgba(167, 139, 250, 0.12), transparent 32%),
-        var(--ui-bg);
 }
 
 .loading-card {
+    position: relative;
     width: min(100%, 420px);
-    padding: 32px;
+    padding: 34px 32px;
     text-align: center;
     color: var(--ui-muted);
     background: var(--ui-surface);
     border: 1px solid var(--ui-border);
-    border-radius: 18px;
+    border-radius: var(--ui-radius-lg);
     box-shadow: var(--ui-shadow);
-    backdrop-filter: blur(16px);
+    backdrop-filter: blur(14px);
+}
+
+/* Corner brackets: the one decoration that reads as "instrument panel". */
+.loading-card::before,
+.loading-card::after {
+    content: "";
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--ui-primary);
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+.loading-card::before {
+    top: -1px;
+    left: -1px;
+    border-right: 0;
+    border-bottom: 0;
+}
+
+.loading-card::after {
+    right: -1px;
+    bottom: -1px;
+    border-left: 0;
+    border-top: 0;
+}
+
+noscript {
+    padding: 20px;
+    border: 1px solid var(--ui-gold);
+    border-radius: var(--ui-radius);
+    background: rgba(255, 179, 71, 0.1);
+    color: var(--ui-gold);
+    text-align: center;
+}
+
+/* ---------- scrollbars, selection ---------- */
+
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(125, 168, 226, 0.3) transparent;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+    background: rgba(125, 168, 226, 0.25);
+    border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(56, 232, 255, 0.45); }
+
+::selection {
+    color: #04121a;
+    background: var(--ui-primary);
+}
+
+/* ---------- motion ---------- */
+
+@keyframes ui-pulse {
+    0%, 100% { box-shadow: 0 0 0 rgba(56, 232, 255, 0); }
+    50% { box-shadow: 0 0 26px rgba(56, 232, 255, 0.28); }
+}
+
+@keyframes ui-rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes ui-scan {
+    from { transform: translateY(-100%); }
+    to { transform: translateY(100%); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
+    *,
+    *::before,
+    *::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         scroll-behavior: auto !important;

@@ -286,3 +286,67 @@ select:hover {
 .layout-4 {
     grid-template-columns: repeat(2, 0.5fr);
 }
+
+/* ---------- game skin ---------- */
+body {
+    background: transparent;
+    font-family: var(--ui-font);
+}
+
+body::before {
+    display: none;
+}
+
+h1 {
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    text-shadow: 0 0 26px rgba(56, 232, 255, 0.35);
+}
+
+select,
+#room-code,
+.player-row {
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface-solid);
+    color: var(--ui-text);
+    letter-spacing: 0.08em;
+}
+
+select:hover,
+#room-code:focus {
+    border-color: var(--ui-border-strong);
+    box-shadow: var(--ui-glow);
+}
+
+#start-fight,
+#new-room,
+#join-room {
+    border-radius: var(--ui-radius);
+    letter-spacing: 0.14em;
+}
+
+.player-row {
+    background:
+        linear-gradient(90deg, rgba(56, 232, 255, 0.06), transparent 45%),
+        var(--ui-surface-solid);
+    box-shadow: inset 0 1px 0 var(--ui-hairline);
+}
+
+.player-status {
+    width: 10px;
+    height: 10px;
+    flex-basis: 10px;
+    background: var(--ui-ok);
+    box-shadow: 0 0 16px rgba(94, 234, 212, 0.75);
+}
+
+.player-name {
+    font-size: 0.95rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+#room-code {
+    font-family: var(--ui-mono);
+}

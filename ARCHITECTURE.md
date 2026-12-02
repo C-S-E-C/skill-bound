@@ -69,7 +69,8 @@ Object.defineProperty(window, "selfState", {
 | --- | --- |
 | `index.html` | 引导层。缓存更新、哈希校验、注册 Service Worker，最后把 iframe 指向 `/home.html`。开发模式下（`%MODE% === "development"`）跳过预缓存和 SW。 |
 | `public/sw.js` | Service Worker。文档请求走网络优先（否则更新后仍会跑旧引导页），其余资源缓存优先。 |
-| `src/transport/index.js` | **联机传输层，目前是空桩。** 定义 `window.easytier`（控制通道）和 `window.easytierWebRTC`（点对点数据通道）两个全局对象，函数体全为空，`connect()` 直接抛"未实现"。替换它即可换掉整套联机后端，见下节。 |
+| `src/net/index.js` | **控制面。** Cloudflare Worker + Durable Object：房间、成员、WebRTC 信令、配对包中继。挂 `window.net`，接口见 [cfworkers.md](cfworkers.md)。 |
+| `src/net/rtc.js` | **数据面。** 每个对手一条 `RTCDataChannel`，信令走 `net`。挂 `window.rtc`。 |
 | `src/js/shell.js` | 调试面板：标题栏、标签页、日志条目、easytier 事件钩子。轮询等待 `window.easytier` 出现后订阅 `connected / disconnected / state / error / packet / peer-observed / scan-peer` 事件。 |
 | `src/js/audioHandler.js` | 音频。顶层窗口创建 `AudioController`（一个循环播放的 `<audio>`），iframe 里创建 `AudioClient`，通过 `MessageChannel` 发 `audio-play / pause / seek / volume / mute` 指令。两边是同一个文件，靠 `window.top === window` 分支。 |
 | `public/js/crypto.min.js` | 第三方 CryptoJS（110KB，UMD）。引导层用它算 SHA256 校验缓存文件，`runtime.js` 把它桥接给 iframe，`crypto.js` 依赖它。 |
@@ -101,35 +102,34 @@ Object.defineProperty(window, "selfState", {
 
 ### 传输层契约
 
-应用只通过两个全局对象上网，其余代码不关心底层是什么协议：
+应用只通过两个全局对象上网，其余代码不关心底层协议：
 
 ```js
-window.easytier                     // 控制通道
-  connect(scheme, host, port, app, token) -> Promise
-  disconnect()
-  status() -> { connected, localPeerId, server }
-  listPeers() / send(bytes, peerId) / broadcast(bytes)
-  scanPeerIds(timeout) / ping(peerId)
-  on(name, fn) / off(name, fn)
-  PacketType / PacketFlags
+window.net                      // 控制面，Cloudflare Worker + Durable Object
+  findPerson({mode, teamMode, battlefield, name}) -> { room, you, peers }
+  joinRoom(roomId, code) / leaveRoom() / getRoom(roomId) / getIce()
+  connect()                     // 页面跳转后按 sessionStorage 里的房间恢复
+  status() -> { connected, localPeerId, server, room, peerCount }
+  send(bytes, peerId) / broadcast(bytes)     // 转交给 rtc，走 DataChannel
+  on(name, fn) / off(name, fn)               // room / peer-join / peer-leave / packet / error
 
-window.easytierWebRTC               // 每个 peer 一条数据通道
-  connect(peerId, options) -> Promise
+window.rtc                      // 数据面
+  connect(peerId) / send(data, peerId) / broadcast(data)
   status() -> { openPeerIds }
-  send(data, peerId) / broadcast(data)
-  on(name, fn) / off(name, fn)      // "open" | "message" | "close" | "error"
+  on(name, fn) / off(name, fn)               // open / message / close / error
 ```
 
-`src/transport/index.js` 里每个函数都有注释说明参数和期望行为，函数体是空的。
-换实现时只要在 iframe 启动前把这两个全局对象挂好，**应用代码一行都不用改**。
-`runtime.js` 负责把它们搬进 iframe。
+完整接口（REST 路径、请求体、返回字段、WebSocket 事件表、Durable Object 结构）
+写在 [cfworkers.md](cfworkers.md)。
 
-### 两条通道的分工
+**peer id 是数字**：Worker 给每个连接分配一个 1..4294967295 的整数 id。
+`pair.js` 用它做 Map 键，并格式化成房间码（`0x` + 8 位十六进制 + 2 位校验码），
+所以不能用 UUID。
 
-- **`easytier`（控制通道）**：一条到服务器的长连接。用来找 peer（`scanPeerIds`）、
-  发原始包（`send`/`broadcast`）、观察连接事件。配对页的扫描和房间同步走这条。
-- **`easytierWebRTC`（数据通道）**：拿到 peer id 之后，为每个对手单独建立
-  `RTCDataChannel`。延迟低、不经过中转，对战帧走这条。
+**Worker 只转发信令**：配对包和对战帧全部走 `RTCDataChannel`，不经过 Worker。
+Worker 的 WebSocket 只承载成员事件和 SDP/ICE，握手完成后应当完全静默。
+原因见 [cfworkers.md](cfworkers.md)：延迟、TCP 队头阻塞、以及 Durable Object 的
+CPU 计费都不允许把 30Hz 的对战帧塞进去。
 
 ### 消息信封
 

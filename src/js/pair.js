@@ -51,8 +51,8 @@ function uniqueNumbers(values) {
 function parsePairPayload(packet) {
     if (
         packet.encrypted ||
-        (packet.type !== easytier.PacketType.RPC_REQUEST &&
-            packet.type !== easytier.PacketType.RPC_RESPONSE)
+        (packet.type !== net.PacketType.RPC_REQUEST &&
+            packet.type !== net.PacketType.RPC_RESPONSE)
     ) {
         return null;
     }
@@ -178,19 +178,19 @@ class PairingHandlerClass {
     }
 
     async connectET() {
-        while (typeof easytier === "undefined") await sleep(50);
+        while (typeof net === "undefined") await sleep(50);
 
         const finishConnection = () => {
             this.etconnected = true;
             if (!this.packetUnsubscribe) {
-                this.packetUnsubscribe = easytier.on("packet", (packet) =>
+                this.packetUnsubscribe = net.on("packet", (packet) =>
                     this.handlePacket(packet),
                 );
-                easytier.on("peer-observed", () => this.syncObservedPeers());
+                net.on("peer-observed", () => this.syncObservedPeers());
             }
         };
 
-        if (easytier.status().connected) {
+        if (net.status().connected) {
             finishConnection();
             return;
         }
@@ -198,7 +198,7 @@ class PairingHandlerClass {
         if (!this.connectingPromise) {
             this.connectingPromise = (async () => {
                 try {
-                    await easytier.connect(
+                    await net.connect(
                         location.protocol === "https:" ? "wss" : "ws",
                         localStorage.getItem("etserver") || "cn-sh-0.s.syntropica.top",
                         location.protocol === "https:" ? 11012 : 11011,
@@ -206,10 +206,10 @@ class PairingHandlerClass {
                         "",
                     );
                 } catch (error) {
-                    if (!easytier.status().connected) throw error;
+                    if (!net.status().connected) throw error;
                 }
 
-                while (!easytier.status().connected) await sleep(100);
+                while (!net.status().connected) await sleep(100);
             })().finally(() => {
                 this.connectingPromise = null;
             });
@@ -244,7 +244,7 @@ class PairingHandlerClass {
     }
 
     localPeerId() {
-        return easytier.status().localPeerId;
+        return net.status().localPeerId;
     }
 
     selfPlayer() {
@@ -279,10 +279,10 @@ class PairingHandlerClass {
 
     sendPairMessage(peerId, type, data, response = false) {
         if (!peerId || peerId === this.localPeerId()) return;
-        easytier.send(
+        net.send(
             response
-                ? easytier.PacketType.RPC_RESPONSE
-                : easytier.PacketType.RPC_REQUEST,
+                ? net.PacketType.RPC_RESPONSE
+                : net.PacketType.RPC_REQUEST,
             JSON.stringify({
                 protocol: PAIR_PROTOCOL,
                 type,
@@ -325,7 +325,7 @@ class PairingHandlerClass {
 
     async publicPair() {
         await this.startPairing(false);
-        this.setStatus("Public pairing active. Scanning observed EasyTier peers...");
+        this.setStatus("Public pairing active. Searching for players on the room server...");
         this.syncObservedPeers();
     }
 
@@ -391,7 +391,7 @@ class PairingHandlerClass {
 
     syncObservedPeers() {
         if (!this.etconnected || !this.RoomID) return;
-        const observed = easytier.listPeers().map((peer) => peer.id);
+        const observed = net.listPeers().map((peer) => peer.id);
         if (!observed.length) {
             this.scanNearbyPublicPeers();
             this.updateRoomStatus();
@@ -415,7 +415,7 @@ class PairingHandlerClass {
         const start = Math.max(1, localPeerId - PUBLIC_SCAN_RADIUS);
         const end = Math.min(0xffffffff, localPeerId + PUBLIC_SCAN_RADIUS);
         try {
-            const peers = await easytier.scanPeerIds({
+            const peers = await net.scanPeerIds({
                 start,
                 end,
                 timeoutMs: 1200,
@@ -781,7 +781,7 @@ class PairingHandlerClass {
 
     async updateRoomStatus() {
         const pairEls = await this.getPairEls();
-        const observedCount = easytier.listPeers().length;
+        const observedCount = net.listPeers().length;
         const text = this.isPrivate && this.isLeader()
             ? `Join code: ${formatRoomCode(this.localPeerId(), this.verifyCode)}. ` +
               `Players ${this.players.length}/${this.maxPlayers()}.`
@@ -827,7 +827,7 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 
 pairingHandler.connectET().catch((error) => {
-    console.error("Failed to connect EasyTier:", error);
+    console.error("Failed to connect to the room server:", error);
 });
 
 window.addEventListener("audio-state", (event) => {

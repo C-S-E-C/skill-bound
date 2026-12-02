@@ -1,0 +1,259 @@
+# Cloudflare Workers 联机接口
+
+**Worker 的职责只有一个：把两个玩家连起来。** 它分配房间、分配 peer id、转发
+WebRTC 的 SDP/ICE。**所有业务数据——配对包、对战帧——都走 `RTCDataChannel`，绝不
+经过 Worker。**
+
+```
+       ┌────────── 只在握手期间 ──────────┐
+玩家 A ─┤ WebSocket ──▶ Worker/DO ──▶ WebSocket ├─ 玩家 B
+       └──────────────────────────────────┘
+                    │
+                    └─ 只转发 SDP / ICE，不转发业务数据
+
+握手完成后：
+玩家 A ◀══════════ RTCDataChannel ══════════▶ 玩家 B
+```
+
+## 为什么数据不能走 Worker
+
+| | Worker 中转 | DataChannel 直连 |
+| --- | --- | --- |
+| 延迟 | 多一跳，跨境可能 +30–80ms | 双方之间最短路径 |
+| 成本 | 每帧都在烧 Durable Object 的 CPU 时间和流量 | 免费 |
+| 抖动 | WebSocket 是 TCP，丢包会阻塞后续帧 | 可配 unreliable / unordered |
+| 扩展 | 一个房间的所有流量都压在单个 DO 实例上 | 天然分散 |
+
+对战帧是 30Hz 的持续流量，必须直连。Worker 只在**建连的那几秒**被用到。
+
+## 设计约束
+
+1. **peer id 必须是数字。** `pair.js` 用 `ETid`（数字）当 Map 键，
+   `formatRoomCode(peerId, verifyCode)` 把它格式化成 `0x` + 8 位十六进制 + 2 位校验码
+   显示给玩家。Worker 必须分配 **1..4294967295** 的整数，不能用 UUID。
+2. **业务数据 Worker 不解析。** `pair.js` 自己在字节流里写 `PacketType`
+   （`RPC_REQUEST = 8` / `RPC_RESPONSE = 9`）。这些包现在走 DataChannel，Worker
+   完全看不到，也不需要看到。
+3. **信令是唯一穿过 Worker 的业务流量**，且只在建连时出现，之后应完全静默。
+
+## 基础
+
+```
+Base:   https://<worker-domain>
+Socket: wss://<worker-domain>/rooms/:roomId/ws?token=...
+```
+
+全部 JSON，`Content-Type: application/json`。
+鉴权 `Authorization: Bearer <token>`，token 由 `/findperson` 首次返回，客户端存
+`localStorage.cfToken`。
+
+错误统一：
+
+```json
+{ "error": { "code": "room_full", "message": "..." } }
+```
+
+| HTTP | code | 含义 |
+| --- | --- | --- |
+| 400 | `bad_request` | 缺字段或格式错误 |
+| 400 | `invalid_code` | 房间码解析失败 |
+| 401 | `unauthorized` | token 无效/过期 |
+| 404 | `room_not_found` | 房间已回收 |
+| 409 | `room_full` | 人数已满 |
+| 429 | `rate_limited` | 请求过于频繁 |
+
+## POST /findperson
+
+一次调用完成"找人 + 进房"。有符合条件的空位就加入，没有就新建。
+
+```json
+{
+  "mode": "2vs2",
+  "teamMode": "random",
+  "battlefield": "air.map",
+  "name": "Player",
+  "capacity": 4
+}
+```
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `mode` | 是 | `1vs1` / `2vs2` / `3vs3` / `4vs4` |
+| `teamMode` | 否 | `random`（默认）/ `manual` |
+| `battlefield` | 否 | 地图文件名，默认 `air.map` |
+| `name` | 否 | 显示名，截断到 24 字符 |
+| `capacity` | 否 | 默认由 `mode` 推导（2/4/6/8） |
+
+响应 `200`（加入已有房间）或 `201`（新建）：
+
+```json
+{
+  "token": "eyJ...",
+  "you": { "peerId": 305419896, "verifyCode": 42, "team": "A" },
+  "room": {
+    "id": "k3n8x2qp4z",
+    "code": "0x123456780A2A",
+    "mode": "2vs2",
+    "teamMode": "random",
+    "battlefield": "air.map",
+    "capacity": 4,
+    "createdAt": 1764700000000
+  },
+  "peers": [
+    { "peerId": 2596069104, "name": "Player", "team": "B", "ready": false }
+  ]
+}
+```
+
+- `you.peerId` — 数字，房间内身份，对局期间不变。
+- `you.verifyCode` — 0–255，与 peerId 拼成玩家可见的房间码。
+- `room.code` — `formatRoomCode()` 的输出，全大写。
+- `peers` — **不含自己**。
+
+## POST /rooms
+
+直接建房，不参与匹配。请求同 `/findperson`，响应 `201`，`peers` 为空数组。
+
+## POST /rooms/:roomId/join
+
+按房间码加入。请求 `{ "code": "0x123456780A2A" }`。
+响应 `200`；房间不存在 `404`，满员 `409`，码不对 `400 invalid_code`。
+
+## POST /rooms/:roomId/leave
+
+响应 `204`。房主离开时房间交给下一个 peer；房间空了由 DO 自行销毁。
+
+## GET /rooms/:roomId
+
+重连后恢复用：
+
+```json
+{
+  "room": { "id": "...", "mode": "2vs2", "capacity": 4, "battlefield": "air.map" },
+  "peers": [
+    { "peerId": 305419896, "name": "Player", "team": "A", "ready": true, "host": true }
+  ]
+}
+```
+
+## GET /ice
+
+```json
+{
+  "iceServers": [
+    { "urls": "stun:stun.cloudflare.com:3478" },
+    { "urls": "turn:turn.example.com:3478", "username": "...", "credential": "..." }
+  ],
+  "ttl": 3600
+}
+```
+
+**这一步很重要**：对称 NAT 下 P2P 打不通，没有 TURN 就有一部分玩家永远连不上
+（通常 5–15%）。既然坚持"数据不走 Worker"，退路只能是 TURN，而 TURN 按流量计费。
+
+## WebSocket /rooms/:roomId/ws
+
+**只承载成员事件和信令。不转发任何业务数据。**
+
+### 服务端 → 客户端
+
+连上立刻发 `hello`：
+
+```json
+{
+  "type": "hello",
+  "peerId": 305419896,
+  "host": true,
+  "room": { "id": "...", "code": "0x...", "mode": "2vs2", "capacity": 4 },
+  "peers": [{ "peerId": 2596069104, "name": "Player", "team": "B", "ready": false }]
+}
+```
+
+其余事件：
+
+```json
+{ "type": "peer-join",   "peer": { "peerId": 1, "name": "A", "team": "A", "ready": false } }
+{ "type": "peer-leave",  "peerId": 1 }
+{ "type": "peer-update", "peer": { "peerId": 1, "team": "B", "ready": true } }
+{ "type": "room",        "room": { "mode": "2vs2", "battlefield": "air.map" } }
+{ "type": "signal",      "from": 2596069104, "data": { "sdp": "..." } }
+{ "type": "signal",      "from": 2596069104, "data": { "candidate": "..." } }
+{ "type": "error",       "code": "room_full", "message": "..." }
+```
+
+### 客户端 → 服务端
+
+```json
+{ "type": "signal", "to": 2596069104, "data": { "sdp": "..." } }
+{ "type": "signal", "to": 2596069104, "data": { "candidate": "..." } }
+{ "type": "team",   "team": "B" }
+{ "type": "ready",  "ready": true }
+{ "type": "start" }
+{ "type": "ping" }
+```
+
+**没有 `data` 类型。** 业务数据一律走 DataChannel；往这条 socket 塞游戏帧，Worker
+应直接丢弃或断开。
+
+`start` 只允许房主发送，服务端广播 `{ "type": "room", "room": { "started": true } }`。
+
+### 心跳
+
+客户端每 25 秒 `{ "type": "ping" }`，服务端回 `{ "type": "pong", "t": ... }`。
+60 秒无帧视为掉线，广播 `peer-leave`。
+
+## Durable Object
+
+一个房间一个实例，`idFromName(roomId)`。
+
+```
+RoomDurableObject
+  ├─ members: Map<peerId, { name, team, ready, joinedAt, socket }>
+  ├─ addPeer(peerId, name)         // 分配 id、回 hello、广播 peer-join
+  ├─ removePeer(peerId)            // 广播 peer-leave、房主转移或销毁
+  ├─ relaySignal(from, to, data)   // 唯一的转发路径
+  └─ alarm()                       // 60s 无活动 → 清理
+```
+
+**唯一允许的转发是 `signal`。** 想给转发加别的类型前先问一句：这个数据能不能走
+DataChannel？能就走。
+
+**peerId 分配**：`crypto.getRandomValues(new Uint32Array(1))`，避开 0 和已占用值。
+不用自增，是因为房间回收后 id 复用会让旧客户端收到别人的包。
+
+**Hibernation**：`state.acceptWebSocket(ws)` 让 DO 空闲时休眠，成员表存在
+`ws.serializeAttachment()`。注意：只要有 `setInterval` 心跳 DO 就不会休眠并持续
+计费——心跳用 alarm。
+
+## 客户端如何使用
+
+`src/net/index.js` 是控制面，`src/net/rtc.js` 是数据面，组合后对上层暴露两个全局：
+
+```js
+window.net   // 房间、成员、信令；send/broadcast 会转交给 rtc
+window.rtc   // DataChannel：connect / send / broadcast / status / on
+```
+
+上层（`pair.js`、`battle.js`）只认这两个名字，不关心哪条路径。**配对包和对战帧都
+从 `rtc` 出去。**
+
+```js
+const { room, you, peers } = await net.findPerson({ mode: "2vs2", name: "Player" });
+
+// 有 peer 出现时，net 会自动对每个 peer 发 rtc.connect()，
+// 信令经 Worker 转发；连接建立后 Worker 静默。
+net.on("peer-join", ({ peer }) => …);
+
+// 业务数据走 DataChannel，第一字节是 PacketType
+net.send(bytes, peerId);
+net.broadcast(bytes);
+net.on("packet", ({ from, type, payload }) => …);
+```
+
+## 需要你确认的三件事
+
+1. **域名**：`DEFAULT_BASE` 目前是占位符，改成你的 `*.workers.dev` 或自定义域。
+2. **是否上 TURN**：决定对称 NAT 用户的可用性，也决定"数据完全不经过 Cloudflare"
+   能否对所有人成立。
+3. **`/findperson` 的幂等性**：重复调用应返回同一房间还是新开一个？建议按 token
+   幂等，避免刷新页面把房间坐满。

@@ -130,3 +130,37 @@ body {
         font-size: 0.9rem;
     }
 }
+
+/* ---------- game skin ---------- */
+body { background: transparent; }
+
+#top-bar,
+#controls {
+    border-radius: var(--ui-radius-lg);
+    border-color: var(--ui-border);
+    background:
+        linear-gradient(180deg, rgba(56, 232, 255, 0.05), transparent 60%),
+        var(--ui-surface);
+    box-shadow: var(--ui-shadow), inset 0 1px 0 var(--ui-hairline);
+}
+
+#coins,
+#energy {
+    font-family: var(--ui-mono);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+#settings { border-radius: var(--ui-radius); }
+
+#controls button {
+    border-radius: var(--ui-radius);
+    letter-spacing: 0.14em;
+    font-size: 12px;
+}
+
+#controls #fight {
+    color: #eafdff;
+    text-shadow: 0 0 12px rgba(56, 232, 255, 0.45);
+}

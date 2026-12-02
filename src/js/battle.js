@@ -27,7 +27,7 @@ const tileSpriteCache = new Map();
 
 let rtcReady = false;
 let rtcExpectedPeerIds = [];
-let easyTierHandoffComplete = false;
+let netHandoffComplete = false;
 const webrtcReadyPeers = new Set();
 const playerCredits = new Map();
 const validatedMoveMessages = new Set();
@@ -341,14 +341,14 @@ function showInventory() {
 async function connectBattleWebRTC() {
     readBattleSession();
 
-    while (typeof easytier === "undefined" || typeof easytierWebRTC === "undefined") {
+    while (typeof net === "undefined" || typeof rtc === "undefined") {
         await wait(50);
     }
 
-    const localPeerId = Number(easytier.status().localPeerId);
+    const localPeerId = Number(net.status().localPeerId);
 
-    if (!easytier.status().connected) {
-        await easytier.connect(
+    if (!net.status().connected) {
+        await net.connect(
             location.protocol === "https:" ? "wss" : "ws",
             localStorage.getItem("etserver") || "cn-sh-0.s.syntropica.top",
             location.protocol === "https:" ? 11012 : 11011,
@@ -359,15 +359,15 @@ async function connectBattleWebRTC() {
         });
     }
 
-    easytierWebRTC.on("open", (peer) => {
+    rtc.on("open", (peer) => {
         rtcReady = true;
         setStatus("WebRTC connected");
         log("WebRTC open: " + peer.peerId);
         battleSend({ type: "webrtc_ready", peerId: localPeerId }, peer.peerId);
         battleSend({ type: "match_joined", state: buildGameState() }, peer.peerId);
-        finishEasyTierHandoff();
+        finishNetHandoff();
     });
-    easytierWebRTC.on("message", (event) => {
+    rtc.on("message", (event) => {
         let data;
         try {
             data = JSON.parse(event.data);
@@ -378,12 +378,12 @@ async function connectBattleWebRTC() {
         handleMessage(data.payload, data);
         relayBattleEnvelope(data, event.peerId);
     });
-    easytierWebRTC.on("close", (peer) => {
+    rtc.on("close", (peer) => {
         rtcReady = false;
         log("WebRTC closed: " + peer.peerId + ". Reconnecting...");
         schedulePeerReconnect(Number(peer.peerId));
     });
-    easytierWebRTC.on("error", (error) => {
+    rtc.on("error", (error) => {
         setStatus("WebRTC error");
         log("WebRTC error: " + error.message);
     });
@@ -400,18 +400,18 @@ async function connectBattleWebRTC() {
     }
 
     for (const peerId of outgoingPeerIds) {
-        await easytierWebRTC.connect(peerId, {
-            autoDisconnectEasyTier: false,
+        await rtc.connect(peerId, {
+            autoDisconnectNet: false,
             sessionId: `${sessionId}:${Math.min(localPeerId, peerId)}:${Math.max(localPeerId, peerId)}`,
         });
     }
-    const openPeerIds = easytierWebRTC.status().openPeerIds.map(Number);
+    const openPeerIds = rtc.status().openPeerIds.map(Number);
     openPeerIds.forEach((peerId) => {
         battleSend({ type: "webrtc_ready", peerId: localPeerId }, peerId);
         battleSend({ type: "match_joined", state: buildGameState() }, peerId);
     });
     setStatus(`WebRTC mesh ${outgoingPeerIds.length} outgoing / ${rtcExpectedPeerIds.length} peers`);
-    finishEasyTierHandoff();
+    finishNetHandoff();
     applyInitialPlayers();
 }
 
@@ -449,9 +449,9 @@ function uniquePeerIds(values) {
     );
 }
 
-function finishEasyTierHandoff() {
-    if (easyTierHandoffComplete || !rtcExpectedPeerIds.length) return;
-    const openPeerIds = easytierWebRTC.status().openPeerIds.map(Number);
+function finishNetHandoff() {
+    if (netHandoffComplete || !rtcExpectedPeerIds.length) return;
+    const openPeerIds = rtc.status().openPeerIds.map(Number);
     const allChannelsOpen = rtcExpectedPeerIds.every((peerId) =>
         openPeerIds.includes(Number(peerId)),
     );
@@ -466,10 +466,10 @@ function finishEasyTierHandoff() {
         return;
     }
 
-    easyTierHandoffComplete = true;
+    netHandoffComplete = true;
     rtcReady = true;
     setStatus("All players connected. Starting...");
-    log("WebRTC mesh ready; keeping EasyTier available for reconnects.");
+    log("WebRTC mesh ready; keeping Net available for reconnects.");
     beginAutomaticStart();
 }
 
@@ -481,9 +481,9 @@ function schedulePeerReconnect(peerId) {
         reconnectTimers.delete(peerId);
         if (!rtcExpectedPeerIds.includes(peerId)) return;
         try {
-            await ensureEasyTierConnected();
-            await easytierWebRTC.connect(peerId, {
-                autoDisconnectEasyTier: false,
+            await ensureNetConnected();
+            await rtc.connect(peerId, {
+                autoDisconnectNet: false,
                 sessionId,
             });
             log("WebRTC reconnect requested: " + peerId);
@@ -494,9 +494,9 @@ function schedulePeerReconnect(peerId) {
     }, 1000));
 }
 
-async function ensureEasyTierConnected() {
-    if (easytier.status().connected) return;
-    await easytier.connect(
+async function ensureNetConnected() {
+    if (net.status().connected) return;
+    await net.connect(
         location.protocol === "https:" ? "wss" : "ws",
         localStorage.getItem("etserver") || "cn-sh-0.s.syntropica.top",
         location.protocol === "https:" ? 11012 : 11011,
@@ -563,9 +563,9 @@ function sendBattleEnvelope(envelope, peerId) {
     const encoded = JSON.stringify(envelope);
     try {
         if (peerId) {
-            easytierWebRTC.send(encoded, peerId);
+            rtc.send(encoded, peerId);
         } else {
-            easytierWebRTC.broadcast(encoded);
+            rtc.broadcast(encoded);
         }
     } catch (_) {
         // The local state still advances before every send; broadcasts are best-effort while channels open.
@@ -575,7 +575,7 @@ function sendBattleEnvelope(envelope, peerId) {
 function relayBattleEnvelope(envelope, fromPeerId) {
     if (!envelope.messageId || seenBattleMessages.has(envelope.messageId)) return;
     seenBattleMessages.add(envelope.messageId);
-    easytierWebRTC.status().openPeerIds.forEach((peerId) => {
+    rtc.status().openPeerIds.forEach((peerId) => {
         if (peerId !== fromPeerId) sendBattleEnvelope(envelope, peerId);
     });
 }
@@ -638,7 +638,7 @@ function handleMessage(msg, envelope = null) {
         if (peerId) {
             webrtcReadyPeers.add(peerId);
             log("WebRTC confirmed by " + peerId + ".");
-            finishEasyTierHandoff();
+            finishNetHandoff();
         }
         return;
     }
@@ -788,7 +788,7 @@ function finalizeMovementVote(moveId, record) {
 function movementVoteThreshold() {
     const totalPeers = uniquePeerIds([
         ...battlePeerIds,
-        Number(easytier.status().localPeerId),
+        Number(net.status().localPeerId),
     ]).length;
     return Math.max(1, Math.floor(totalPeers / 2) + 1);
 }
@@ -1242,7 +1242,7 @@ function sanitizeMapName(mapName) {
 
 // Expose the top-level bindings so the other classic-era modules, which
 // read each other by bare name, keep resolving through the global object.
-Object.assign(window, { BASIC_MOVE_SPEED, BATTLE_PROTOCOL, BLOCK_TILE, DEFAULT_MAP, DEFAULT_TILE, DIAGONAL_SPEED_MULTIPLIER, GAMEPAD_DEADZONE, PLAYER_HITBOX_RADIUS, PLAYER_HITBOX_RADIUS_SQUARED, SEND_INTERVAL_MS, SelfUpdaateMessageCount, Speed_multifier, TILE_IMAGES, WATER_SPEED_MULTIPLIER, applyCredit, applyGameState, applyGamepadDeadzone, applyInitialPlayers, applyMovementResult, battlePeerIds, battlePlayers, battleSend, battlefield, beginAutomaticStart, bindEvents, bindGamepadEvents, bindInventoryEvents, buildGameState, buildMovementRoutes, cacheDom, circleIntersectsTile, clamp, countdownActive, countdownStartedAt, countdownTimer, cycleInventoryPage, debugState, distance, dom, drawRoute, easyTierHandoffComplete, finalizeMovementVote, findShortestRoute, finishEasyTierHandoff, frameStats, gameLoop, gamepadButtonAxis, gamepadState, getGamepadButtonSlot, getGamepadInventorySlot, getInputDirection, getMapCell, getMapCellByWorld, handleInventoryKey, handleMessage, hasLoggedMissingTileSprite, hashCode, inventoryState, isBlockedByTile, isGamepadPageButtonPressed, isTile, keys, lastFrameTime, lastSendTime, listGamepads, log, mapRows, movementResults, movementVoteThreshold, movementVotes, myId, playerCredits, players, pollGamepad, readBattleSession, readPlayerPos, readStickAxes, receiveMovementVote, reconnectTimers, recordMovementVote, refreshGamepadPicker, relayBattleEnvelope, renderDebugRoutes, routeLength, rtcExpectedPeerIds, rtcReady, sanitizeMapName, schedulePeerReconnect, seenBattleMessages, selectInventorySlot, sendBattleEnvelope, sessionId, setStatus, showInventory, smoothRoute, started, tileKey, tileSpriteCache, uniquePeerIds, updateDebugOverlay, updateSelfMovement, updateSinglePlayer, validateRemoteMovement, validatedMoveMessages, webrtcReadyPeers, worldToTile });
+Object.assign(window, { BASIC_MOVE_SPEED, BATTLE_PROTOCOL, BLOCK_TILE, DEFAULT_MAP, DEFAULT_TILE, DIAGONAL_SPEED_MULTIPLIER, GAMEPAD_DEADZONE, PLAYER_HITBOX_RADIUS, PLAYER_HITBOX_RADIUS_SQUARED, SEND_INTERVAL_MS, SelfUpdaateMessageCount, Speed_multifier, TILE_IMAGES, WATER_SPEED_MULTIPLIER, applyCredit, applyGameState, applyGamepadDeadzone, applyInitialPlayers, applyMovementResult, battlePeerIds, battlePlayers, battleSend, battlefield, beginAutomaticStart, bindEvents, bindGamepadEvents, bindInventoryEvents, buildGameState, buildMovementRoutes, cacheDom, circleIntersectsTile, clamp, countdownActive, countdownStartedAt, countdownTimer, cycleInventoryPage, debugState, distance, dom, drawRoute, netHandoffComplete, finalizeMovementVote, findShortestRoute, finishNetHandoff, frameStats, gameLoop, gamepadButtonAxis, gamepadState, getGamepadButtonSlot, getGamepadInventorySlot, getInputDirection, getMapCell, getMapCellByWorld, handleInventoryKey, handleMessage, hasLoggedMissingTileSprite, hashCode, inventoryState, isBlockedByTile, isGamepadPageButtonPressed, isTile, keys, lastFrameTime, lastSendTime, listGamepads, log, mapRows, movementResults, movementVoteThreshold, movementVotes, myId, playerCredits, players, pollGamepad, readBattleSession, readPlayerPos, readStickAxes, receiveMovementVote, reconnectTimers, recordMovementVote, refreshGamepadPicker, relayBattleEnvelope, renderDebugRoutes, routeLength, rtcExpectedPeerIds, rtcReady, sanitizeMapName, schedulePeerReconnect, seenBattleMessages, selectInventorySlot, sendBattleEnvelope, sessionId, setStatus, showInventory, smoothRoute, started, tileKey, tileSpriteCache, uniquePeerIds, updateDebugOverlay, updateSelfMovement, updateSinglePlayer, validateRemoteMovement, validatedMoveMessages, webrtcReadyPeers, worldToTile });
 Object.defineProperty(window, "TILE_SIZE", { get: () => TILE_SIZE, set: (value) => { TILE_SIZE = value; }, configurable: true });
 Object.defineProperty(window, "mapWidth", { get: () => mapWidth, set: (value) => { mapWidth = value; }, configurable: true });
 Object.defineProperty(window, "mapHeight", { get: () => mapHeight, set: (value) => { mapHeight = value; }, configurable: true });

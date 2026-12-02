@@ -24,10 +24,10 @@
     let activeTabId = null;
     let tabId = 0;
     let hooksStarted = false;
-    let easytierHooked = false;
+    let netHooked = false;
     let webrtcHooked = false;
     let connectivityTimer = null;
-    const easytierFilters = {
+    const netFilters = {
         packet: "all",
         peer: "all",
     };
@@ -369,8 +369,8 @@
         panel.classList.toggle("has-custom-html", tab.html !== "");
         if (tab.html !== "") {
             panel.innerHTML = tab.html;
-        } else if (tab.id === "easytier") {
-            renderEasyTierFilterBar(tab, panel);
+        } else if (tab.id === "net") {
+            renderNetFilterBar(tab, panel);
             visibleTabEntries(tab).forEach((entry) => appendEntry(tab, entry));
         } else {
             const feed = doc.createElement("div");
@@ -397,33 +397,33 @@
         }, true);
     }
 
-    function renderEasyTierFilterBar(tab, panel) {
+    function renderNetFilterBar(tab, panel) {
         const doc = panel.ownerDocument;
         const bar = doc.createElement("div");
         bar.className = "shell-filterbar";
         bar.innerHTML =
-            '<label>Packets <select id="easytier-packet-filter">' +
+            '<label>Packets <select id="net-packet-filter">' +
             '<option value="all">All packets</option>' +
             '<option value="pairing">Pairing packets</option>' +
             '<option value="non-pairing">Non-pairing packets</option>' +
             "</select></label>" +
-            '<label>Peers <select id="easytier-peer-filter">' +
+            '<label>Peers <select id="net-peer-filter">' +
             '<option value="all">All peers</option>' +
             '<option value="no-server">Except server peer</option>' +
             '<option value="match-success">Only match success</option>' +
             "</select></label>";
         panel.appendChild(bar);
 
-        const packetSelect = bar.querySelector("#easytier-packet-filter");
-        const peerSelect = bar.querySelector("#easytier-peer-filter");
-        packetSelect.value = easytierFilters.packet;
-        peerSelect.value = easytierFilters.peer;
+        const packetSelect = bar.querySelector("#net-packet-filter");
+        const peerSelect = bar.querySelector("#net-peer-filter");
+        packetSelect.value = netFilters.packet;
+        peerSelect.value = netFilters.peer;
         packetSelect.addEventListener("change", () => {
-            easytierFilters.packet = packetSelect.value;
+            netFilters.packet = packetSelect.value;
             rerenderLogTab(tab);
         });
         peerSelect.addEventListener("change", () => {
-            easytierFilters.peer = peerSelect.value;
+            netFilters.peer = peerSelect.value;
             rerenderLogTab(tab);
         });
 
@@ -504,12 +504,12 @@
     }
 
     function entryMatchesTabFilters(tab, entry) {
-        if (tab.id !== "easytier") return true;
+        if (tab.id !== "net") return true;
         const meta = entry.meta || {};
-        if (easytierFilters.packet === "pairing" && !meta.isPairingPacket) return false;
-        if (easytierFilters.packet === "non-pairing" && meta.isPairingPacket) return false;
-        if (easytierFilters.peer === "no-server" && meta.isServerPeer) return false;
-        if (easytierFilters.peer === "match-success" && !meta.isMatchSuccess) return false;
+        if (netFilters.packet === "pairing" && !meta.isPairingPacket) return false;
+        if (netFilters.packet === "non-pairing" && meta.isPairingPacket) return false;
+        if (netFilters.peer === "no-server" && meta.isServerPeer) return false;
+        if (netFilters.peer === "match-success" && !meta.isMatchSuccess) return false;
         return true;
     }
 
@@ -689,9 +689,9 @@
         icon: DEFAULT_ICON,
     });
 
-    const easytierTab = createTab({
-        id: "easytier",
-        title: "EasyTier",
+    const netTab = createTab({
+        id: "net",
+        title: "Net",
         icon: NETWORK_ICON,
     });
     const webrtcTab = createTab({
@@ -705,10 +705,10 @@
         icon: STATUS_ICON,
         innerHTML:
             '<div class="connectivity-grid">' +
-            '<section id="connectivity-easytier" class="connectivity-card" data-state="unsupported">' +
-            '<div class="connectivity-card-title">EasyTier</div>' +
-            '<div id="connectivity-easytier-state" class="connectivity-line">Not checked</div>' +
-            '<div id="connectivity-easytier-detail" class="connectivity-line"></div>' +
+            '<section id="connectivity-net" class="connectivity-card" data-state="unsupported">' +
+            '<div class="connectivity-card-title">Net</div>' +
+            '<div id="connectivity-net-state" class="connectivity-line">Not checked</div>' +
+            '<div id="connectivity-net-detail" class="connectivity-line"></div>' +
             "</section>" +
             '<section id="connectivity-webrtc" class="connectivity-card" data-state="unsupported">' +
             '<div class="connectivity-card-title">WebRTC</div>' +
@@ -737,14 +737,14 @@
     }
 
     function packetTypeName(type) {
-        const packetType = window.easytier && window.easytier.PacketType;
+        const packetType = window.net && window.net.PacketType;
         if (!packetType) return String(type);
         const found = Object.keys(packetType).find((key) => packetType[key] === type);
         return found || String(type);
     }
 
-    function easytierMeta(name, detail) {
-        const status = window.easytier ? window.easytier.status() : null;
+    function netMeta(name, detail) {
+        const status = window.net ? window.net.status() : null;
         const serverPeerId = status?.server?.peerId || status?.remotePeerId || null;
         const peerId = detail?.fromPeerId || detail?.toPeerId || detail?.id || detail?.peerId || null;
         const payload = name === "packet" ? readJsonPayload(detail) : null;
@@ -772,7 +772,7 @@
         };
     }
 
-    function easytierDetail(name, detail) {
+    function netDetail(name, detail) {
         if (name !== "packet") return detail;
         const payload = readJsonPayload(detail);
         return {
@@ -786,39 +786,39 @@
         hooksStarted = true;
 
         const hookTimer = setInterval(() => {
-            if (window.easytier && !easytierHooked) {
-                easytierHooked = true;
-                ["connected", "disconnected", "state", "error", "packet", "peer-observed", "scan-peer"].forEach((name) => {
-                    window.easytier.on(name, (detail) => {
+            if (window.net && !netHooked) {
+                netHooked = true;
+                ["connected", "disconnected", "state", "error", "packet", "peer-observed", "peer-join", "peer-leave", "room"].forEach((name) => {
+                    window.net.on(name, (detail) => {
                         const level = name === "error" ? "error" : name === "state" ? "info" : "debug";
                         appendTimed(
-                            easytierTab,
+                            netTab,
                             level,
                             name,
-                            easytierDetail(name, detail),
-                            easytierMeta(name, detail),
+                            netDetail(name, detail),
+                            netMeta(name, detail),
                         );
                         updateConnectivityPanel();
                     });
                 });
-                appendTimed(easytierTab, "info", "hooked", window.easytier.status());
+                appendTimed(netTab, "info", "hooked", window.net.status());
                 updateConnectivityPanel();
             }
 
-            if (window.easytierWebRTC && !webrtcHooked) {
+            if (window.netWebRTC && !webrtcHooked) {
                 webrtcHooked = true;
                 ["open", "close", "message", "state", "peers", "signal-sent", "error"].forEach((name) => {
-                    window.easytierWebRTC.on(name, (detail) => {
+                    window.netWebRTC.on(name, (detail) => {
                         const level = name === "error" ? "error" : name === "open" ? "info" : "debug";
                         appendTimed(webrtcTab, level, name, detail);
                         updateConnectivityPanel();
                     });
                 });
-                appendTimed(webrtcTab, "info", "hooked", window.easytierWebRTC.status());
+                appendTimed(webrtcTab, "info", "hooked", window.netWebRTC.status());
                 updateConnectivityPanel();
             }
 
-            if (window.easytier && window.easytierWebRTC) clearInterval(hookTimer);
+            if (window.net && window.netWebRTC) clearInterval(hookTimer);
         }, 300);
 
         connectivityTimer = setInterval(updateConnectivityPanel, 1000);
@@ -837,30 +837,30 @@
     }
 
     function updateConnectivityPanel() {
-        const hasEasyTier = !!window.easytier;
-        if (!hasEasyTier) {
-            setConnectivityCard("easytier", "unsupported", "Unsupported", "window.easytier is missing");
+        const hasNet = !!window.net;
+        if (!hasNet) {
+            setConnectivityCard("net", "unsupported", "Unsupported", "window.net is missing");
         } else {
-            const status = window.easytier.status();
+            const status = window.net.status();
             const active = status.connected || status.state === "connecting" || status.state === "handshaking";
             setConnectivityCard(
-                "easytier",
+                "net",
                 active ? "active" : "available",
                 active ? `Using: ${status.state}` : "Supported, unused",
                 `local=${status.localPeerId || "-"} peers=${status.observedPeers.length}`,
             );
         }
 
-        const hasWebRTC = !!window.RTCPeerConnection && !!window.easytierWebRTC;
+        const hasWebRTC = !!window.RTCPeerConnection && !!window.netWebRTC;
         if (!hasWebRTC) {
             setConnectivityCard(
                 "webrtc",
                 "unsupported",
                 "Unsupported",
-                !window.RTCPeerConnection ? "RTCPeerConnection is missing" : "window.easytierWebRTC is missing",
+                !window.RTCPeerConnection ? "RTCPeerConnection is missing" : "window.netWebRTC is missing",
             );
         } else {
-            const status = window.easytierWebRTC.status();
+            const status = window.netWebRTC.status();
             const active = status.ready || status.peers.length > 0;
             setConnectivityCard(
                 "webrtc",
