@@ -69,3 +69,7 @@ fetch("/dynamic.json")
     .catch((error) =>
         console.error("Failed to load dynamic configuration:", error),
     );
+
+// Expose the top-level bindings so the other classic-era modules, which
+// read each other by bare name, keep resolving through the global object.
+Object.assign(window, { audio, loadedElements, logoDiv, playMusic, startBtn, startGame, warningDiv });

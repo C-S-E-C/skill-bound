@@ -2,7 +2,8 @@
    Signup Page Script
    ============================================ */
 
-using("/js/crypto.js");
+// crypto.js is imported by the page entry (src/pages/signup.js); the old
+// runtime `using("/js/crypto.js")` injection is gone with public/js.
 // Handle WeChat browser issue
 if (isWeChat()) {
     const secretDisplay = document.getElementById("secret-display");

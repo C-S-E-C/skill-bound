@@ -833,3 +833,7 @@ pairingHandler.connectET().catch((error) => {
 window.addEventListener("audio-state", (event) => {
     sessionStorage.setItem("bgmtime", event.detail.currentTime);
 });
+
+// Expose the top-level bindings so the other classic-era modules, which
+// read each other by bare name, keep resolving through the global object.
+Object.assign(window, { PACKET_TYPES, PAIR_PROTOCOL, PEER_SYNC_INTERVAL_MS, PUBLIC_SCAN_RADIUS, PUBLIC_VERIFY_CODE, PairingHandlerClass, assignRandomTeams, audio, fillTeams, formatRoomCode, makeRoomId, mergeNewPlayers, mergePlayers, normalizePlayer, pairingHandler, parsePairPayload, sleep, uniqueNumbers });

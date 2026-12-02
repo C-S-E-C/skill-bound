@@ -43,3 +43,7 @@ document.addEventListener("DOMContentLoaded", function () {
         redeemBtn.addEventListener("click", redeemCode);
     }
 });
+
+// Expose the top-level bindings so the other classic-era modules, which
+// read each other by bare name, keep resolving through the global object.
+Object.assign(window, { redeemCode });
