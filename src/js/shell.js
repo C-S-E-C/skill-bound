@@ -805,20 +805,20 @@
                 updateConnectivityPanel();
             }
 
-            if (window.netWebRTC && !webrtcHooked) {
+            if (window.rtc && !webrtcHooked) {
                 webrtcHooked = true;
                 ["open", "close", "message", "state", "peers", "signal-sent", "error"].forEach((name) => {
-                    window.netWebRTC.on(name, (detail) => {
+                    window.rtc.on(name, (detail) => {
                         const level = name === "error" ? "error" : name === "open" ? "info" : "debug";
                         appendTimed(webrtcTab, level, name, detail);
                         updateConnectivityPanel();
                     });
                 });
-                appendTimed(webrtcTab, "info", "hooked", window.netWebRTC.status());
+                appendTimed(webrtcTab, "info", "hooked", window.rtc.status());
                 updateConnectivityPanel();
             }
 
-            if (window.net && window.netWebRTC) clearInterval(hookTimer);
+            if (window.net && window.rtc) clearInterval(hookTimer);
         }, 300);
 
         connectivityTimer = setInterval(updateConnectivityPanel, 1000);
@@ -846,27 +846,29 @@
             setConnectivityCard(
                 "net",
                 active ? "active" : "available",
-                active ? `Using: ${status.state}` : "Supported, unused",
-                `local=${status.localPeerId || "-"} peers=${status.observedPeers.length}`,
+                active ? "Using: WebSocket" : "Supported, unused",
+                `local=${status.localPeerId || "-"} peers=${status.peerCount ?? 0}` +
+                    (status.room ? ` room=${status.room.mode ?? "-"}` : ""),
             );
         }
 
-        const hasWebRTC = !!window.RTCPeerConnection && !!window.netWebRTC;
+        const hasWebRTC = !!window.RTCPeerConnection && !!window.rtc;
         if (!hasWebRTC) {
             setConnectivityCard(
                 "webrtc",
                 "unsupported",
                 "Unsupported",
-                !window.RTCPeerConnection ? "RTCPeerConnection is missing" : "window.netWebRTC is missing",
+                !window.RTCPeerConnection ? "RTCPeerConnection is missing" : "window.rtc is missing",
             );
         } else {
-            const status = window.netWebRTC.status();
-            const active = status.ready || status.peers.length > 0;
+            const status = window.rtc.status();
+            const open = status.openPeerIds || [];
+            const active = open.length > 0;
             setConnectivityCard(
                 "webrtc",
                 active ? "active" : "available",
                 active ? "Using DataChannel" : "Supported, unused",
-                `open=${status.openPeerIds.length} peers=${status.peers.length}`,
+                `open=${open.length}`,
             );
         }
     }

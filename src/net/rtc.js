@@ -1,8 +1,7 @@
 /**
  * Data plane: one RTCDataChannel per opponent, signalled through the Worker.
  *
- * The shape matches the old `window.easytierWebRTC` (`connect` / `send` /
- * `broadcast` / `status` / `on`) so `battle.js` only needs the rename.
+ * Shape: `connect` / `send` / `broadcast` / `status` / `on`.
  *
  * Glare is avoided by role: the endpoint with the smaller peer id creates the
  * offer, the other one answers. Signalling messages ride the room WebSocket
@@ -31,7 +30,9 @@ function emit(name, detail) {
     try {
       listener(detail);
     } catch (error) {
-      if (name !== "error") emit("error", error);
+      // A failing listener is a bug in that listener, not a transport failure.
+      // Routing it through `error` made UI exceptions look like network errors.
+      console.error(`[transport] "${name}" listener failed:`, error);
     }
   }
 }

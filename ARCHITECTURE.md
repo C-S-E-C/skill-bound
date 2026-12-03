@@ -71,7 +71,7 @@ Object.defineProperty(window, "selfState", {
 | `public/sw.js` | Service Worker。文档请求走网络优先（否则更新后仍会跑旧引导页），其余资源缓存优先。 |
 | `src/net/index.js` | **控制面。** Cloudflare Worker + Durable Object：房间、成员、WebRTC 信令、配对包中继。挂 `window.net`，接口见 [cfworkers.md](cfworkers.md)。 |
 | `src/net/rtc.js` | **数据面。** 每个对手一条 `RTCDataChannel`，信令走 `net`。挂 `window.rtc`。 |
-| `src/js/shell.js` | 调试面板：标题栏、标签页、日志条目、easytier 事件钩子。轮询等待 `window.easytier` 出现后订阅 `connected / disconnected / state / error / packet / peer-observed / scan-peer` 事件。 |
+| `src/js/shell.js` | 调试面板：标题栏、标签页、日志条目、联机事件钩子。轮询等待 `window.net` 出现后订阅 `connected / disconnected / state / error / packet / peer-observed / peer-join / peer-leave / room` 事件。 |
 | `src/js/audioHandler.js` | 音频。顶层窗口创建 `AudioController`（一个循环播放的 `<audio>`），iframe 里创建 `AudioClient`，通过 `MessageChannel` 发 `audio-play / pause / seek / volume / mute` 指令。两边是同一个文件，靠 `window.top === window` 分支。 |
 | `public/js/crypto.min.js` | 第三方 CryptoJS（110KB，UMD）。引导层用它算 SHA256 校验缓存文件，`runtime.js` 把它桥接给 iframe，`crypto.js` 依赖它。 |
 | `src/js/crypto.js` | 自研密码学工具：`TOTP`（RFC 6238）、`SimpleAES`、`RSA_TOOL`、`generateRandomBase32Secret`。不是每页都加载，`signup.js` 用 `using("/js/crypto.js")` 按需注入。 |
@@ -80,7 +80,7 @@ Object.defineProperty(window, "selfState", {
 
 | 文件 | 作用 |
 | --- | --- |
-| `src/js/runtime.js` | **12 行，但很关键。** 把顶层窗口的 `easytier`、`easytierWebRTC`、`CryptoJS`、`TOTP`、`SimpleAES`、`RSA_TOOL`、`shell` 复制到 iframe 的全局作用域，并转发 `RTCPeerConnection`。没有它，iframe 里的页面既连不上网也看不到调试面板。 |
+| `src/js/runtime.js` | **12 行，但很关键。** 把顶层窗口的 `net`、`rtc`、`CryptoJS`、`TOTP`、`SimpleAES`、`RSA_TOOL`、`shell` 复制到 iframe 的全局作用域，并转发 `RTCPeerConnection`。没有它，iframe 里的页面既连不上网也看不到调试面板。 |
 | `src/js/basic.js` | 小工具：`wait(ms)`、`download()`、`copyToClipboard()`、`isWeChat()`、`isIE` 拦截、`showLoadingAnimation()`、`using(url)`（动态注入脚本）。 |
 | `src/js/translate.js` | 读 `localStorage.lang`，没有就跳 `lang.html`；有就注入 `/lang/<code>.css`。 |
 
@@ -139,7 +139,7 @@ CPU 计费都不允许把 30Hz 的对战帧塞进去。
 { protocol: "skillbound.battle.v1", kind, payload, messageId, … }
 ```
 
-`battleSend()` → `sendBattleEnvelope()` → `easytierWebRTC.send/broadcast()`。
+`battleSend()` → `sendBattleEnvelope()` → `rtc.send/broadcast()`（走 DataChannel）。
 收到时 `handleMessage()` 先按 `protocol` 过滤，再分派给 `handleMessage` 的具体分支。
 `relayBattleEnvelope()` 会把某些消息转发给其他 peer，所以在 3 人以上时形成中继。
 
@@ -162,9 +162,9 @@ CPU 计费都不允许把 30Hz 的对战帧塞进去。
 
 ```
 init()                    → cacheDom / bindEvents / bindGamepadEvents / 读会话
-connectBattleWebRTC()     → 等 window.easytier 就绪 → 连控制通道
-                          → 订阅 easytierWebRTC 的 open/message/close/error
-                          → 对每个对手 easytierWebRTC.connect(peerId)
+connectBattleWebRTC()     → 等 window.net 就绪 → 恢复房间会话
+                          → 订阅 rtc 的 open/message/close/error
+                          → 对每个对手 rtc.connect(peerId)
 applyInitialPlayers()     → 从 sessionStorage 取本局玩家
 gameLoop(timestamp)       → requestAnimationFrame 主循环
 ```
@@ -220,7 +220,7 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 | 6 | `SyncPair` | 定期同步（`PEER_SYNC_INTERVAL_MS = 2500`） |
 | 7 | `TeamChange` | 换队 |
 
-流程：先 `pair.html` 页从 `runtime.js` 借用 `easytier`，连控制通道 →
+流程：先 `pair.html` 页从 `runtime.js` 借用 `net`，恢复房间会话 →
 `scanPeerIds()` 扫描附近 peer（`PUBLIC_SCAN_RADIUS = 256`）→ 用 `PacketType.RPC_REQUEST`
 发配对请求 → 收集应答生成房间 → `StartBattle` 时跳到
 `battle.html?matchId=…`。队伍分配走 `assignRandomTeams()`。

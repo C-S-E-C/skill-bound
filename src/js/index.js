@@ -33,7 +33,12 @@ function playMusic() {
     }
 }
 
+let introStarted = false;
+let introRevealed = false;
+
 function startGame() {
+    if (introStarted) return;
+    introStarted = true;
     warningDiv.style.display = "none";
     playMusic();
     logoDiv.style.animationName = "blur-in-and-out";
@@ -44,16 +49,36 @@ function startGame() {
 
 startBtn.onclick = startGame;
 
-logoDiv.addEventListener("animationend", function () {
-    console.log("Animation ended");
+/**
+ * Swap the logo for the title. Idempotent, because two things land here: the end
+ * of the intro animation, and Escape.
+ */
+function revealTitle() {
+    if (introRevealed) return;
+    introRevealed = true;
     logoDiv.style.display = "none";
-    document.getElementById("syntropica-logo").style.display = "none";
-    Array.from(document.getElementsByClassName("loaded")).forEach((element) => {
+    Array.from(loadedElements).forEach((element) => {
         element.style.display = "block";
     });
     document.body.onclick = function () {
         window.location.href = "login.html";
     };
+}
+
+logoDiv.addEventListener("animationend", function (event) {
+    // `animationend` bubbles, so an animation on any descendant would reach this
+    // listener and end the intro early — that is what made the title appear while
+    // the warning overlay was still up.
+    if (event.target !== logoDiv) return;
+    if (event.animationName !== "blur-in-and-out") return;
+    revealTitle();
+});
+
+// Escape skips the intro animation.
+window.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" && event.key !== "Esc") return;
+    if (!introStarted || introRevealed) return;
+    revealTitle();
 });
 
 window.addEventListener("audio-state", (event) => {

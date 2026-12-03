@@ -81,7 +81,7 @@ function normalizePlayer(player) {
     return {
         name: String(player?.name || "Player").slice(0, 24),
         id: String(player?.id || player?.name || "Player").slice(0, 64),
-        ETid: Number(player?.ETid || 0),
+        peerId: Number(player?.peerId || 0),
         team: player?.team === "B" ? "B" : "A",
     };
 }
@@ -90,7 +90,7 @@ function mergePlayers(left, right) {
     const merged = new Map();
     [...left, ...right].forEach((player) => {
         const normalized = normalizePlayer(player);
-        if (normalized.ETid) merged.set(normalized.ETid, normalized);
+        if (normalized.peerId) merged.set(normalized.peerId, normalized);
     });
     return Array.from(merged.values());
 }
@@ -99,12 +99,12 @@ function mergeNewPlayers(existingPlayers, incomingPlayers) {
     const merged = new Map();
     existingPlayers.forEach((player) => {
         const normalized = normalizePlayer(player);
-        if (normalized.ETid) merged.set(normalized.ETid, normalized);
+        if (normalized.peerId) merged.set(normalized.peerId, normalized);
     });
     incomingPlayers.forEach((player) => {
         const normalized = normalizePlayer(player);
-        if (normalized.ETid && !merged.has(normalized.ETid)) {
-            merged.set(normalized.ETid, normalized);
+        if (normalized.peerId && !merged.has(normalized.peerId)) {
+            merged.set(normalized.peerId, normalized);
         }
     });
     return Array.from(merged.values());
@@ -114,11 +114,11 @@ function assignRandomTeams(players, teamSize) {
     const shuffled = [...players].sort(() => Math.random() - 0.5);
     const assignments = new Map();
     shuffled.forEach((player, index) => {
-        assignments.set(player.ETid, index < teamSize ? "A" : "B");
+        assignments.set(player.peerId, index < teamSize ? "A" : "B");
     });
     return players.map((player) => ({
         ...player,
-        team: assignments.get(player.ETid) || "A",
+        team: assignments.get(player.peerId) || "A",
     }));
 }
 
@@ -252,7 +252,7 @@ class PairingHandlerClass {
         return normalizePlayer({
             name: userId,
             id: userId,
-            ETid: this.localPeerId(),
+            peerId: this.localPeerId(),
         });
     }
 
@@ -520,7 +520,7 @@ class PairingHandlerClass {
         this.leaderPeerId = this.peerList[0];
         this.players = fillTeams(mergedPlayers, this.teamSize());
         this.startVotes = this.startVotes.filter((peerId) =>
-            this.players.some((player) => player.ETid === peerId),
+            this.players.some((player) => player.peerId === peerId),
         );
         this.sendPairMessage(peerId, PACKET_TYPES.AcceptPair, this.roomSnapshot(), true);
         this.broadcastRoomUpdate();
@@ -579,7 +579,7 @@ class PairingHandlerClass {
             : mergePlayers(this.players, snapshotPlayers);
         this.players = fillTeams(mergedPlayers, this.teamSize()).slice(0, this.maxPlayers());
         this.startVotes = uniqueNumbers(snapshot.startVotes || this.startVotes).filter(
-            (peerId) => this.players.some((player) => player.ETid === peerId),
+            (peerId) => this.players.some((player) => player.peerId === peerId),
         );
         this.CurStat = this.Stats.InRoom;
         this.renderPlayers();
@@ -696,7 +696,7 @@ class PairingHandlerClass {
         if (!this.isLeader()) return;
         const peerId = Number(data?.peerId);
         const team = data?.team === "B" ? "B" : "A";
-        const player = this.players.find((item) => item.ETid === peerId);
+        const player = this.players.find((item) => item.peerId === peerId);
         if (!player || player.team === team) return;
 
         const targetCount = this.players.filter((player) => player.team === team).length;
@@ -704,16 +704,16 @@ class PairingHandlerClass {
         let swapPeerId = null;
         if (targetCount >= this.teamSize()) {
             const swapPlayer = this.players.find(
-                (item) => item.team === team && item.ETid !== peerId,
+                (item) => item.team === team && item.peerId !== peerId,
             );
             if (!swapPlayer) return;
-            swapPeerId = swapPlayer.ETid;
+            swapPeerId = swapPlayer.peerId;
         }
 
         this.players = this.players.map((item) =>
-            item.ETid === peerId
+            item.peerId === peerId
                 ? { ...item, team }
-                : item.ETid === swapPeerId
+                : item.peerId === swapPeerId
                   ? { ...item, team: currentTeam }
                   : item,
         );

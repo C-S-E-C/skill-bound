@@ -71,7 +71,9 @@ function emit(name, detail) {
     try {
       listener(detail);
     } catch (error) {
-      if (name !== "error") emit("error", error);
+      // A failing listener is a bug in that listener, not a transport failure.
+      // Routing it through `error` made UI exceptions look like network errors.
+      console.error(`[transport] "${name}" listener failed:`, error);
     }
   }
 }
@@ -256,7 +258,7 @@ export const net = {
 
   /**
    * Resume the session after a page navigation, or start one if there is none.
-   * `pair.js` calls this the way it used to call `easytier.connect()`.
+   * `pair.js` calls this when it needs a room to talk in.
    */
   async connect() {
     if (state.connected) return;

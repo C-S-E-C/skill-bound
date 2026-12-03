@@ -23,9 +23,10 @@ main {
 
 /* ---------- logo / wordmark ---------- */
 
-/* No `animation` on this element: index.js listens for its `animationend` to
-   reveal the title, and an entry animation here would fire that listener on load
-   and skip the start button. Animate the children instead. */
+/* Nothing inside this block may carry an `animation`. `animationend` bubbles,
+   so a child animation would reach #syntropica-logo's listener and reveal the
+   title on load — skipping the start button. It would also be invisible, since
+   the warning overlay covers the logo until the player clicks start. */
 #syntropica-logo {
     position: relative;
     z-index: 10;
@@ -38,7 +39,6 @@ main {
     height: auto;
     margin-bottom: 12px;
     filter: drop-shadow(0 0 46px rgba(56, 232, 255, 0.22));
-    animation: ui-rise 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 #syntropica-logo h1 {
@@ -53,7 +53,6 @@ main {
     background-clip: text;
     color: transparent;
     text-shadow: 0 0 42px rgba(56, 232, 255, 0.25);
-    animation: ui-rise 1100ms 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Set from index.js via `logoDiv.style.animationName`; the name must exist or
