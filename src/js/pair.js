@@ -188,6 +188,10 @@ class PairingHandlerClass {
                 );
                 net.on("peer-observed", () => this.syncObservedPeers());
                 net.on("peer-join", () => this.renderPlayers());
+                if (window.rtc) {
+                    rtc.on("open", () => this.renderPlayers());
+                    rtc.on("close", () => this.renderPlayers());
+                }
                 net.on("peer-leave", () => this.renderPlayers());
             }
         };
@@ -658,19 +662,36 @@ class PairingHandlerClass {
 
     async renderPlayers() {
         const pairEls = await this.getPairEls();
+        // A member is "ready" once its DataChannel is open; until then the row is
+        // dimmed so it is obvious the connection is still being negotiated.
+        const openPeerIds = new Set((window.rtc?.status().openPeerIds || []).map(Number));
+        const localId = Number(this.localPeerId());
         pairEls.screen2.PlayerList.innerHTML = "";
         this.players.forEach((player) => {
+            const peerId = Number(player.peerId);
+            const connected = peerId === localId || openPeerIds.has(peerId);
+
             const row = document.createElement("div");
             row.className = "player-row";
+            row.style.opacity = connected ? "1" : "0.55";
 
             const status = document.createElement("span");
             status.className = "player-status";
+            status.style.background = connected ? "var(--ui-ok)" : "var(--ui-muted)";
 
             const name = document.createElement("span");
             name.className = "player-name";
             name.textContent = player.name;
 
-            row.append(status, name);
+            const conn = document.createElement("span");
+            conn.textContent = peerId === localId ? "you" : connected ? "ready" : "connecting";
+            conn.style.marginLeft = "auto";
+            conn.style.fontSize = "11px";
+            conn.style.letterSpacing = "0.12em";
+            conn.style.textTransform = "uppercase";
+            conn.style.color = connected ? "var(--ui-ok)" : "var(--ui-muted)";
+
+            row.append(status, name, conn);
             pairEls.screen2.PlayerList.appendChild(row);
         });
     }
