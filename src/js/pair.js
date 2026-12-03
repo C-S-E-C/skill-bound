@@ -204,14 +204,18 @@ class PairingHandlerClass {
                     if (!net.status().connected) throw error;
                 }
 
-                while (!net.status().connected) await sleep(100);
+                for (let attempt = 0; attempt < 30 && !net.status().connected; attempt += 1) {
+                    await sleep(100);
+                }
             })().finally(() => {
                 this.connectingPromise = null;
             });
         }
 
         await this.connectingPromise;
-        finishConnection();
+        // No session yet is a valid state: the player has not pressed "create"
+        // or "join" on this page load.
+        if (net.status().connected) finishConnection();
     }
 
     async getPairEls() {
@@ -324,8 +328,21 @@ class PairingHandlerClass {
         this.syncObservedPeers();
     }
 
+    /** Create the room on demand; this is the only path that calls /findperson. */
+    async ensureRoom() {
+        if (net.status().connected && net.status().room) return;
+        const pairEls = await this.getPairEls();
+        await net.findPerson({
+            mode: pairEls.screen1.mode,
+            teamMode: pairEls.screen1.teamMode,
+            battlefield: pairEls.screen1.battlefield,
+            name: localStorage.getItem("username") || "Player",
+        });
+    }
+
     async privatePair() {
         await this.startPairing(true);
+        await this.ensureRoom();
         // The room code comes from the server now — it is the only code another
         // player can actually join with.
         const roomCode = net.status().room?.code;

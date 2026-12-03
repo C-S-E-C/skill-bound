@@ -440,7 +440,12 @@ export const net = {
    * Resume the session after a page navigation, or start one if there is none.
    * `pair.js` calls this when it needs a room to talk in.
    */
-  async connect() {
+  /**
+   * @param {{ allowCreate?: boolean }} options
+   *   allowCreate=false (default) only resumes an existing session. Creating a
+   *   room is a product decision, not a side effect of opening a page.
+   */
+  async connect({ allowCreate = false } = {}) {
     if (state.connected) return;
     // Two callers racing here would each run /findperson and the player would end
     // up in the room twice: the first identity lingers as a ghost nobody can dial.
@@ -448,6 +453,7 @@ export const net = {
 
     connectPromise = (async () => {
       if (!token) {
+        if (!allowCreate) return;
         await net.findPerson({
           mode: "2vs2",
           teamMode: "random",

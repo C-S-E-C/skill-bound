@@ -2,6 +2,9 @@
    Dashboard Page Script
    ============================================ */
 var coins, energy;
+// Declared, not implicit: modules run in strict mode, so an undeclared
+// assignment here would throw before the value is ever used.
+var economy = null;
 // Authentication check
 if (localStorage.getItem("userid") == null) {
     window.location.href = "login.html";
@@ -15,11 +18,21 @@ if (localStorage.getItem("musicEnabled") !== "false") {
 
 // Update UI with user stats
 function updateEconomy() {
-    economy = JSON.parse(atob(localStorage.getItem("economy").split(".")[1]));
-    document.getElementById("coins").innerHTML =
-        "🪙 " + economy["coins"] + "&nbsp;+";
-    document.getElementById("energy").innerHTML =
-        "🔋 " + economy["energy"] + "&nbsp;+";
+    const raw = localStorage.getItem("economy");
+    // The key is optional: a fresh account has nothing stored yet. Parsing used
+    // to run unconditionally and threw every tick.
+    if (raw) {
+        try {
+            economy = JSON.parse(atob(raw.split(".")[1] || ""));
+        } catch {
+            economy = null;
+        }
+    }
+
+    const coinsEl = document.getElementById("coins");
+    const energyEl = document.getElementById("energy");
+    if (coinsEl) coinsEl.innerHTML = "🪙 " + (economy?.coins ?? 0) + "&nbsp;+";
+    if (energyEl) energyEl.innerHTML = "🔋 " + (economy?.energy ?? 0) + "&nbsp;+";
 }
 
 // Update stats every second
