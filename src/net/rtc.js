@@ -193,7 +193,16 @@ export const rtc = {
   async connect(peerId) {
     const id = Number(peerId);
     if (!Number.isFinite(id) || id === 0) throw new Error("peerId must be a number.");
-    if (peers.has(id)) return;
+    if (peers.has(id)) {
+      if (peers.get(id).channel?.readyState === "open") return;
+      // Half-built or failed: tear it down so the retry can start clean.
+      try {
+        peers.get(id).pc.close();
+      } catch {
+        /* already closed */
+      }
+      peers.delete(id);
+    }
     if (net.status().localPeerId === id) return;
 
     const initiator = Number(net.status().localPeerId) < id;

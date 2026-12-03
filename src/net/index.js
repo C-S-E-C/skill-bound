@@ -113,6 +113,28 @@ let socket = null;
 let token = sessionStorage.getItem(TOKEN_KEY) || null;
 let pingTimer = null;
 
+// The Worker announces a peer only once its socket is attached, but a peer can
+// still drop mid-handshake. `peer_not_found` carries `to`, so hold off on that
+// target for a moment instead of retrying it on every ICE candidate.
+const PEER_RETRY_MS = 8000;
+const peerRetryAt = new Map();
+const peerRetryTimers = new Map();
+
+function schedulePeerRetry(peerId) {
+  const id = Number(peerId);
+  if (!Number.isFinite(id)) return;
+  peerRetryAt.set(id, Date.now() + PEER_RETRY_MS);
+  if (peerRetryTimers.has(id)) return;
+  peerRetryTimers.set(
+    id,
+    setTimeout(() => {
+      peerRetryTimers.delete(id);
+      peerRetryAt.delete(id);
+      if (state.peers.has(id) && dataPlane) void dataPlane.connect(id);
+    }, PEER_RETRY_MS),
+  );
+}
+
 async function request(path, { method = "GET", body } = {}) {
   const response = await fetch(baseUrl() + path, {
     method,
@@ -183,6 +205,10 @@ function openSocket() {
     });
 
     ws.addEventListener("close", () => {
+      // A newer socket may already own the session (reconnect, rejoin). Resetting
+      // here unconditionally would null out the *new* socket, stop the heartbeat
+      // and make every later write() silently fail.
+      if (socket !== ws) return;
       state.connected = false;
       clearInterval(pingTimer);
       pingTimer = null;
@@ -241,9 +267,17 @@ function handleServerMessage(message, pending = {}) {
       emit("signal", message);
       break;
 
-    case "error":
-      emit("error", Object.assign(new Error(message.message || message.code), { code: message.code }));
+    case "error": {
+      const error = Object.assign(new Error(message.message || message.code), {
+        code: message.code,
+        peerId: message.to === undefined ? undefined : Number(message.to),
+      });
+      if (message.code === "peer_not_found" && error.peerId !== undefined) {
+        schedulePeerRetry(error.peerId);
+      }
+      emit("error", error);
       break;
+    }
 
     case "pong":
       break;
@@ -407,7 +441,10 @@ export const net = {
 
   /** WebRTC signalling, used by src/net/rtc.js. */
   signal(to, data) {
-    return write({ type: "signal", to: Number(to), data });
+    const id = Number(to);
+    const until = peerRetryAt.get(id);
+    if (until !== undefined && Date.now() < until) return false;
+    return write({ type: "signal", to: id, data });
   },
 
   ready(ready) {
