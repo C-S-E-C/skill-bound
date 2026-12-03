@@ -137,7 +137,9 @@ async function createPeer(peerId, initiator) {
   pc.addEventListener("connectionstatechange", () => {
     emit("state", { peerId, connection: pc.connectionState });
     if (pc.connectionState === "failed" || pc.connectionState === "closed") {
-      peers.delete(peerId);
+      // Only clear the entry if it is still this connection; a retry may have
+      // replaced it already.
+      if (peers.get(peerId)?.pc === pc) peers.delete(peerId);
       emit("close", { peerId, reason: pc.connectionState });
     }
   });
@@ -193,25 +195,27 @@ export const rtc = {
   async connect(peerId) {
     const id = Number(peerId);
     if (!Number.isFinite(id) || id === 0) throw new Error("peerId must be a number.");
-    if (peers.has(id)) {
-      if (peers.get(id).channel?.readyState === "open") return;
-      // Half-built or failed: tear it down so the retry can start clean.
+    if (Number(net.status().localPeerId) === id) return;
+
+    const existing = peers.get(id);
+    if (existing) {
+      if (existing.channel?.readyState === "open") return;
+      // hello.peers / peer-join / peer-update can all arrive for the same peer in
+      // one tick. Share the in-flight attempt instead of rebuilding the connection.
+      if (existing.pending) return existing.pending;
       try {
-        peers.get(id).pc.close();
+        existing.pc.close();
       } catch {
         /* already closed */
       }
       peers.delete(id);
     }
-    if (net.status().localPeerId === id) return;
 
     const initiator = Number(net.status().localPeerId) < id;
-    await createPeer(id, initiator);
+    const entry = await createPeer(id, initiator);
 
-    // Wait until the channel actually opens (or 10s).
-    await new Promise((resolve) => {
-      const entry = peers.get(id);
-      if (entry?.channel?.readyState === "open") return resolve();
+    entry.pending = new Promise((resolve) => {
+      if (entry.channel?.readyState === "open") return resolve();
       const stop = on("open", (event) => {
         if (Number(event.peerId) !== id) return;
         stop();
@@ -222,6 +226,29 @@ export const rtc = {
         resolve();
       }, 10000);
     });
+
+    await entry.pending;
+    entry.pending = null;
+  },
+
+  /** Drop a peer's channel and connection (peer left, or we are resetting). */
+  close(peerId) {
+    const id = Number(peerId);
+    const entry = peers.get(id);
+    if (!entry) return;
+    peers.delete(id);
+    queues.delete(id);
+    try {
+      entry.channel?.close();
+    } catch {
+      /* already closed */
+    }
+    try {
+      entry.pc.close();
+    } catch {
+      /* already closed */
+    }
+    emit("close", { peerId: id, reason: "peer-left" });
   },
 
   status() {

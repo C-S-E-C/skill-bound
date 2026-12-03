@@ -44,6 +44,15 @@ function baseUrl() {
   return (localStorage.getItem("cfworker") || DEFAULT_BASE).replace(/\/+$/, "");
 }
 
+/** Structured tracing; timestamps are epoch ms so they line up with the Worker. */
+function trace(name, detail) {
+  try {
+    console.info(`[net] ${name}`, { at: Date.now(), ...detail });
+  } catch {
+    /* console unavailable */
+  }
+}
+
 function bytesToPacket(payload) {
   const view = payload instanceof Uint8Array ? payload : new Uint8Array(payload);
   if (view.length === 0) return { type: 0, payload: new Uint8Array(0), encrypted: false };
@@ -112,17 +121,36 @@ let socket = null;
 // Sharing it across tabs makes two tabs look like the same player.
 let token = sessionStorage.getItem(TOKEN_KEY) || null;
 let pingTimer = null;
+let connectPromise = null;
+let findPromise = null;
+let lastFindAt = 0;
+// Set while an identity is being torn down. Any close event during this window is
+// expected and must not schedule a reconnect or touch the token.
+let resetting = false;
+const MIN_FIND_INTERVAL_MS = 2000;
 
 // The Worker announces a peer only once its socket is attached, but a peer can
 // still drop mid-handshake. `peer_not_found` carries `to`, so hold off on that
 // target for a moment instead of retrying it on every ICE candidate.
 const PEER_RETRY_MS = 8000;
+const PEER_RETRY_MAX = 4;
 const peerRetryAt = new Map();
 const peerRetryTimers = new Map();
+const peerRetryCount = new Map();
 
 function schedulePeerRetry(peerId) {
   const id = Number(peerId);
   if (!Number.isFinite(id)) return;
+
+  const tried = (peerRetryCount.get(id) || 0) + 1;
+  peerRetryCount.set(id, tried);
+  if (tried > PEER_RETRY_MAX) {
+    // A peer that never accepts a signal is a ghost; stop dialling it until the
+    // server announces it again.
+    peerRetryAt.set(id, Number.POSITIVE_INFINITY);
+    return;
+  }
+
   peerRetryAt.set(id, Date.now() + PEER_RETRY_MS);
   if (peerRetryTimers.has(id)) return;
   peerRetryTimers.set(
@@ -157,6 +185,28 @@ async function request(path, { method = "GET", body } = {}) {
   return data;
 }
 
+/**
+ * Drop the current identity in the order the server expects: /leave (so the
+ * member is removed now), then a clean close, and only then a new session.
+ */
+async function resetSession() {
+  trace("session.reset", { peerId: state.localPeerId });
+  // Raised *before* /leave: the server may close the socket (1000 "left") while
+  // the request is still in flight.
+  resetting = true;
+  await request("/leave", { method: "POST" }).catch(() => {});
+  const previous = socket;
+  if (previous) {
+    previous.close(1000, "session reset");
+    await awaitSocketClose(previous);
+  }
+  socket = null;
+  state.connected = false;
+  state.peers = new Map();
+  token = null;
+  sessionStorage.removeItem(TOKEN_KEY);
+}
+
 function rememberToken(next) {
   if (!next) return;
   token = next;
@@ -174,15 +224,63 @@ function applyRoom(payload) {
  * The socket is addressed by token, not by room. The server resolves the token
  * to a room and forwards to that Durable Object.
  */
-function openSocket() {
+/** Resolves once the socket is closed (or after a timeout, to stay bounded). */
+function awaitSocketClose(ws, timeoutMs = 1500) {
+  if (!ws || ws.readyState === WebSocket.CLOSED) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      ws.removeEventListener("close", done);
+      resolve();
+    };
+    ws.addEventListener("close", done);
+    setTimeout(done, timeoutMs);
+  });
+}
+
+let reconnectTimer = null;
+
+/**
+ * 1006 and friends: keep the token and try to resume. 401/404 means the session
+ * is really gone, and only then is a fresh identity created.
+ */
+function scheduleReconnect(delayMs = 1200) {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(async () => {
+    reconnectTimer = null;
+    if (state.connected || !token) return;
+    try {
+      const session = await request("/session");
+      applyRoom(session);
+      await openSocket();
+    } catch (error) {
+      const gone =
+        error.code === "unauthorized" ||
+        error.code === "http_401" ||
+        error.code === "room_not_found" ||
+        error.code === "http_404";
+      if (!gone) return;
+      token = null;
+      sessionStorage.removeItem(TOKEN_KEY);
+      await net.findPerson({ mode: "2vs2" }).catch(() => {});
+    }
+  }, delayMs);
+}
+
+async function openSocket() {
+  // The previous socket has to be *closed* before a new one opens. Two live
+  // sockets for one identity make the server replace one of them (4001) and the
+  // session flaps.
+  const previous = socket;
+  if (previous && previous.readyState <= WebSocket.OPEN) {
+    previous.close(1000, "replaced");
+    await awaitSocketClose(previous);
+  }
+  socket = null;
+
   return new Promise((resolve, reject) => {
     const url = new URL("/ws", baseUrl());
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     if (token) url.searchParams.set("token", token);
-
-    // Never leave the previous socket open: two live sockets to the same room
-    // make the server kick one and the session flaps.
-    if (socket && socket.readyState <= WebSocket.OPEN) socket.close();
 
     const ws = new WebSocket(url);
     socket = ws;
@@ -190,6 +288,7 @@ function openSocket() {
     ws.addEventListener("open", () => {
       state.connected = true;
       state.server = url.host;
+      resetting = false;
       setPingInterval();
       emit("connected", { server: url.host });
     });
@@ -204,7 +303,7 @@ function openSocket() {
       handleServerMessage(message, { resolve, reject });
     });
 
-    ws.addEventListener("close", () => {
+    ws.addEventListener("close", (event) => {
       // A newer socket may already own the session (reconnect, rejoin). Resetting
       // here unconditionally would null out the *new* socket, stop the heartbeat
       // and make every later write() silently fail.
@@ -213,7 +312,28 @@ function openSocket() {
       clearInterval(pingTimer);
       pingTimer = null;
       socket = null;
-      emit("disconnected", {});
+      trace("ws.close", { peerId: state.localPeerId, code: event.code, wasClean: event.wasClean });
+      emit("disconnected", { code: event.code, wasClean: event.wasClean });
+
+      // Deliberate teardown: the caller decides what happens next. Reconnecting
+      // here is what used to create a second identity on every reset.
+      if (resetting) return;
+
+      if (event.code === 4001) {
+        // Replaced by another connection of the same peer. Reconnecting here
+        // would make the two sockets kick each other forever.
+        emit("error", Object.assign(new Error("socket replaced by another connection"), { code: "replaced" }));
+        return;
+      }
+
+      if (event.code === 1000 || event.code === 1001) {
+        // Deliberate close: this token must not be reused.
+        token = null;
+        sessionStorage.removeItem(TOKEN_KEY);
+        return;
+      }
+
+      scheduleReconnect();
     });
 
     ws.addEventListener("error", () => {
@@ -226,6 +346,11 @@ function openSocket() {
 function handleServerMessage(message, pending = {}) {
   switch (message.type) {
     case "hello":
+      trace("ws.attach", {
+        peerId: Number(message.peerId),
+        peers: (message.peers || []).length,
+        roomCode: message.room?.code,
+      });
       state.localPeerId = Number(message.peerId);
       applyRoom(message);
       emit("state", { connected: true, localPeerId: state.localPeerId });
@@ -242,16 +367,30 @@ function handleServerMessage(message, pending = {}) {
       break;
 
     case "peer-join":
+      peerRetryCount.delete(Number(message.peer.peerId));
+      peerRetryAt.delete(Number(message.peer.peerId));
       state.peers.set(Number(message.peer.peerId), message.peer);
       emit("peer-join", message);
       emit("peer-observed", [...state.peers.keys()]);
       if (dataPlane) void dataPlane.connect(Number(message.peer.peerId));
       break;
 
-    case "peer-leave":
-      state.peers.delete(Number(message.peerId));
+    case "peer-leave": {
+      const id = Number(message.peerId);
+      state.peers.delete(id);
+      peerRetryCount.delete(id);
+      peerRetryAt.delete(id);
+      const timer = peerRetryTimers.get(id);
+      if (timer) {
+        clearTimeout(timer);
+        peerRetryTimers.delete(id);
+      }
+      // Tear the connection down: a stale RTCPeerConnection would keep ICE alive
+      // and the retry bookkeeping would stay poisoned for the next join.
+      if (dataPlane) dataPlane.close(id);
       emit("peer-leave", message);
       break;
+    }
 
     case "peer-update":
       state.peers.set(Number(message.peer.peerId), message.peer);
@@ -303,59 +442,111 @@ export const net = {
    */
   async connect() {
     if (state.connected) return;
+    // Two callers racing here would each run /findperson and the player would end
+    // up in the room twice: the first identity lingers as a ghost nobody can dial.
+    if (connectPromise) return connectPromise;
 
-    if (!token) {
-      await net.findPerson({
-        mode: "2vs2",
-        teamMode: "random",
-        battlefield: localStorage.getItem("lastBattlefield") || "air.map",
-        name: localStorage.getItem("username") || "Player",
-      });
-      return;
-    }
+    connectPromise = (async () => {
+      if (!token) {
+        await net.findPerson({
+          mode: "2vs2",
+          teamMode: "random",
+          battlefield: localStorage.getItem("lastBattlefield") || "air.map",
+          name: localStorage.getItem("username") || "Player",
+        });
+        return;
+      }
 
-    const session = await request("/session").catch(() => null);
-    if (!session) {
-      // Token expired or the room is gone: fall back to a fresh match.
-      token = null;
-      sessionStorage.removeItem(TOKEN_KEY);
+      let session = null;
+      let status = 200;
+      try {
+        session = await request("/session");
+      } catch (error) {
+        if (error.code === "unauthorized" || error.code === "http_401") status = 401;
+        else if (error.code === "room_not_found" || error.code === "http_404") status = 404;
+        // Anything else is a network problem: keep the token and surface it
+        // instead of silently forking into a second identity.
+        else throw error;
+      }
+
+      if (status === 200) {
+        applyRoom(session);
+        await openSocket();
+        return;
+      }
+
+      trace("session.miss", { status, peerId: state.localPeerId });
+      await resetSession();
       await net.findPerson({ mode: "2vs2" });
-      return;
-    }
-    applyRoom(session);
-    await openSocket();
+    })()
+      .catch((error) => {
+        resetting = false;
+        throw error;
+      })
+      .finally(() => {
+        connectPromise = null;
+      });
+
+    return connectPromise;
   },
 
   async disconnect() {
-    if (socket) socket.close();
+    if (socket) socket.close(1000, "disconnect");
     socket = null;
     state.connected = false;
     state.room = null;
     state.peers = new Map();
   },
 
-  /** Find a room with a free slot, or create one. */
+  /**
+   * Find a room with a free slot, or create one.
+   *
+   * Single-flight and rate limited: each call creates a *new* identity, so two
+   * calls in quick succession put the same player in the room twice and the first
+   * one becomes a ghost nobody can dial.
+   */
   async findPerson({ mode, teamMode = "random", battlefield = "air.map", name, capacity } = {}) {
-    const result = await request("/findperson", {
-      method: "POST",
-      body: { mode, teamMode, battlefield, name, capacity },
-    });
-    rememberToken(result.token);
-    state.localPeerId = Number(result.you?.peerId ?? 0);
-    applyRoom({ room: result.room, peers: result.peers || [] });
-    await openSocket();
-    await new Promise((resolve) => {
-      if (state.connected && state.localPeerId) return resolve();
-      const stop = on("room", () => {
-        stop();
-        resolve();
+    if (findPromise) return findPromise;
+
+    findPromise = (async () => {
+      const wait = Math.max(0, MIN_FIND_INTERVAL_MS - (Date.now() - lastFindAt));
+      if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+      lastFindAt = Date.now();
+
+      trace("findperson.start", { hasToken: Boolean(token), mode });
+
+      const startedAt = Date.now();
+      const result = await request("/findperson", {
+        method: "POST",
+        body: { mode, teamMode, battlefield, name, capacity },
       });
-      setTimeout(() => {
-        stop();
-        resolve();
-      }, 2000);
+      trace("findperson.result", {
+        durationMs: Date.now() - startedAt,
+        peerId: result.you?.peerId,
+        roomCode: result.room?.code,
+        peerCount: (result.peers || []).length,
+      });
+      rememberToken(result.token);
+      state.localPeerId = Number(result.you?.peerId ?? 0);
+      applyRoom({ room: result.room, peers: result.peers || [] });
+      await openSocket();
+      await new Promise((resolve) => {
+        if (state.connected && state.localPeerId) return resolve();
+        const stop = on("room", () => {
+          stop();
+          resolve();
+        });
+        setTimeout(() => {
+          stop();
+          resolve();
+        }, 2000);
+      });
+      return result;
+    })().finally(() => {
+      findPromise = null;
     });
-    return result;
+
+    return findPromise;
   },
 
   /**
@@ -454,6 +645,20 @@ export const net = {
   on,
   off,
 };
+
+// Browsers throttle timers in hidden tabs (often to once a minute), which can
+// exceed the server's 60s heartbeat deadline. Top the heartbeat up on return and
+// resume the session if it was already dropped.
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      write({ type: "ping" });
+      return;
+    }
+    if (!resetting && token) scheduleReconnect(0);
+  });
+}
 
 export function setPingInterval(ms = 25000) {
   clearInterval(pingTimer);
