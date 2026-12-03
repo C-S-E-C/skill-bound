@@ -204,7 +204,7 @@ class PairingHandlerClass {
                     if (!net.status().connected) throw error;
                 }
 
-                for (let attempt = 0; attempt < 30 && !net.status().connected; attempt += 1) {
+                for (let attempt = 0; attempt < 90 && !net.status().connected; attempt += 1) {
                     await sleep(100);
                 }
             })().finally(() => {

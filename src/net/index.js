@@ -483,7 +483,8 @@ export const net = {
 
       trace("session.miss", { status, peerId: state.localPeerId });
       await resetSession();
-      await net.findPerson({ mode: "2vs2" });
+      // Same rule as the no-token branch: only create when we were asked to.
+      if (allowCreate) await net.findPerson({ mode: "2vs2" });
     })()
       .catch((error) => {
         resetting = false;
