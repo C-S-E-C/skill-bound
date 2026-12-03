@@ -187,6 +187,8 @@ class PairingHandlerClass {
                     this.handlePacket(packet),
                 );
                 net.on("peer-observed", () => this.syncObservedPeers());
+                net.on("peer-join", () => this.renderPlayers());
+                net.on("peer-leave", () => this.renderPlayers());
             }
         };
 
@@ -344,10 +346,15 @@ class PairingHandlerClass {
 
     async privatePair() {
         await this.startPairing(true);
+        await this.setStatus("Connecting to the room server...");
         await this.ensureRoom();
         // The room code comes from the server now — it is the only code another
         // player can actually join with.
         const roomCode = net.status().room?.code;
+        if (roomCode) {
+            await this.showJoinCode(roomCode);
+            return;
+        }
         this.verifyCode = net.status().room ? Number.parseInt(String(roomCode).slice(-2), 16) : 0;
         this.setStatus(
             roomCode
@@ -366,6 +373,7 @@ class PairingHandlerClass {
 
         // Join the host's room through the server. Calling connectET() first
         // would create a *new* room for the guest and the two would never meet.
+        await this.setStatus("Connecting to the room server...");
         await net.join(String(rawCode).trim().toUpperCase());
         await this.connectET();
 
@@ -796,6 +804,22 @@ class PairingHandlerClass {
     hostStartBattle() {
         const localPeerId = this.localPeerId();
         this.handleStartBattle(localPeerId, { peerId: localPeerId });
+    }
+
+    /** Show the join code; clicking it copies. */
+    async showJoinCode(code) {
+        const pairEls = await this.getPairEls();
+        const el = pairEls.screen2.statusText;
+        const label = "Join code: " + code + "  (click to copy)";
+        el.innerText = label;
+        el.style.cursor = "copy";
+        el.onclick = () => {
+            navigator.clipboard?.writeText(code).catch(() => {});
+            el.innerText = "Copied " + code;
+            setTimeout(() => {
+                el.innerText = label;
+            }, 1200);
+        };
     }
 
     async setStatus(text) {
