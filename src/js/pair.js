@@ -332,8 +332,10 @@ class PairingHandlerClass {
     async ensureRoom() {
         if (net.status().connected && net.status().room) return;
         const pairEls = await this.getPairEls();
+        // The select stores 1..4 but the API wants "1vs1".."4vs4".
+        const players = Number(pairEls.screen1.mode) || 2;
         await net.findPerson({
-            mode: pairEls.screen1.mode,
+            mode: `${players}vs${players}`,
             teamMode: pairEls.screen1.teamMode,
             battlefield: pairEls.screen1.battlefield,
             name: localStorage.getItem("username") || "Player",
