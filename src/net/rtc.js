@@ -40,6 +40,11 @@ function emit(name, detail) {
 /** peerId -> { pc, channel, pending } */
 const peers = new Map();
 
+// TURN credentials expire (the Worker advertises ~1h). Refreshing well before
+// that avoids handing RTCPeerConnection a dead credential.
+const ICE_TTL_MS = 50 * 60 * 1000;
+let iceFetchedAt = 0;
+
 /** Packets written before the channel opened, flushed on `open`. */
 const queues = new Map();
 
@@ -61,12 +66,22 @@ function flushQueue(peerId) {
 let iceServers = null;
 
 async function ensureIce() {
-  if (iceServers) return iceServers;
+  const stale = !iceFetchedAt || Date.now() - iceFetchedAt > ICE_TTL_MS;
+  if (iceServers && !stale) return iceServers;
+
   const config = await net.getIce();
+  // Use the whole array: entry 0 is STUN, the TURN entry carries the credential
+  // and is what makes symmetric-NAT peers connect at all.
   iceServers = config?.iceServers?.length
     ? config.iceServers
     : [{ urls: "stun:stun.cloudflare.com:3478" }];
+  iceFetchedAt = Date.now();
   return iceServers;
+}
+
+/** `localStorage.forceRelay = "1"` proves relay candidates are being gathered. */
+function relayPolicy() {
+  return localStorage.getItem("forceRelay") === "1" ? "relay" : "all";
 }
 
 function attachChannel(peerId, channel) {
@@ -93,7 +108,10 @@ function attachChannel(peerId, channel) {
 async function createPeer(peerId, initiator) {
   if (peers.has(peerId)) return peers.get(peerId);
 
-  const pc = new RTCPeerConnection({ iceServers: await ensureIce() });
+  const pc = new RTCPeerConnection({
+    iceServers: await ensureIce(),
+    iceTransportPolicy: relayPolicy(),
+  });
   const entry = { pc, channel: null, initiator };
   peers.set(peerId, entry);
 
@@ -101,7 +119,23 @@ async function createPeer(peerId, initiator) {
     if (event.candidate) net.signal(peerId, { candidate: event.candidate.toJSON() });
   });
 
+  // ICE tells us WHY a connection never opens: `checking` forever means the
+  // NAT punch failed (needs TURN), `failed` means it gave up, `connected` means
+  // the problem is above ICE (DTLS/SCTP).
+  pc.addEventListener("iceconnectionstatechange", () => {
+    emit("ice", {
+      peerId,
+      ice: pc.iceConnectionState,
+      connection: pc.connectionState,
+      gathering: pc.iceGatheringState,
+    });
+    if (pc.iceConnectionState === "failed") {
+      emit("error", Object.assign(new Error("ICE failed: no route between peers (TURN required?)"), { peerId }));
+    }
+  });
+
   pc.addEventListener("connectionstatechange", () => {
+    emit("state", { peerId, connection: pc.connectionState });
     if (pc.connectionState === "failed" || pc.connectionState === "closed") {
       peers.delete(peerId);
       emit("close", { peerId, reason: pc.connectionState });

@@ -22,7 +22,7 @@ v5.1
 /pwa/icons/512.png
 /pwa/manifest.json
 https://assets.r2.syntropica.top/globe.webp
-https://assets.r2.syntropica.top/logo/white.black.svg
+https://assets.r2.syntropica.top/logo/white.blank.svg
 /assets/battle.css
 /assets/dashboard.css
 /assets/global.css

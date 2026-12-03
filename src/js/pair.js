@@ -198,13 +198,8 @@ class PairingHandlerClass {
         if (!this.connectingPromise) {
             this.connectingPromise = (async () => {
                 try {
-                    await net.connect(
-                        location.protocol === "https:" ? "wss" : "ws",
-                        localStorage.getItem("etserver") || "cn-sh-0.s.syntropica.top",
-                        location.protocol === "https:" ? 11012 : 11011,
-                        "skillbound",
-                        "",
-                    );
+                    // The Worker owns the address; nothing here to configure.
+                    await net.connect();
                 } catch (error) {
                     if (!net.status().connected) throw error;
                 }
@@ -331,8 +326,15 @@ class PairingHandlerClass {
 
     async privatePair() {
         await this.startPairing(true);
-        this.verifyCode = Math.floor(Math.random() * 255) + 1;
-        this.setStatus(`Join code: ${formatRoomCode(this.localPeerId(), this.verifyCode)}`);
+        // The room code comes from the server now — it is the only code another
+        // player can actually join with.
+        const roomCode = net.status().room?.code;
+        this.verifyCode = net.status().room ? Number.parseInt(String(roomCode).slice(-2), 16) : 0;
+        this.setStatus(
+            roomCode
+                ? `Join code: ${roomCode}`
+                : "Private room could not be created. Check your connection.",
+        );
     }
 
     async joinPrivateRoom(rawCode) {
@@ -343,7 +345,11 @@ class PairingHandlerClass {
             return;
         }
 
+        // Join the host's room through the server. Calling connectET() first
+        // would create a *new* room for the guest and the two would never meet.
+        await net.join(String(rawCode).trim().toUpperCase());
         await this.connectET();
+
         this.mode = pairEls.screen1.mode;
         this.teamMode = pairEls.screen1.teamMode;
         this.battlefield = pairEls.screen1.battlefield;
@@ -391,7 +397,7 @@ class PairingHandlerClass {
 
     syncObservedPeers() {
         if (!this.etconnected || !this.RoomID) return;
-        const observed = net.listPeers().map((peer) => peer.id);
+        const observed = net.listPeers().map((peer) => peer.peerId);
         if (!observed.length) {
             this.scanNearbyPublicPeers();
             this.updateRoomStatus();

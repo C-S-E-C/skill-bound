@@ -324,17 +324,33 @@ export const net = {
     return result;
   },
 
-  /** Join by the player-facing code (`0x...`), not by an internal room id. */
-  async join(code) {
-    const result = await request("/join", {
-      method: "POST",
-      body: { code: String(code).trim().toUpperCase() },
-    });
-    rememberToken(result.token);
-    state.localPeerId = Number(result.you?.peerId ?? 0);
-    applyRoom({ room: result.room, peers: result.peers || [] });
-    await openSocket();
-    return result;
+  /**
+   * Join by the player-facing code (`0x...`), not by an internal room id.
+   *
+   * The room mapping can take a moment to become visible, so a 404 is retried a
+   * few times. It is never retried by creating a new room — that would silently
+   * drop the guest into a room of their own, which looks exactly like "connected
+   * but no peers".
+   */
+  async join(code, { retryDelays = [1500, 2500, 3500] } = {}) {
+    const payload = { code: String(code).trim().toUpperCase() };
+    let attempt = 0;
+
+    for (;;) {
+      try {
+        const result = await request("/join", { method: "POST", body: payload });
+        rememberToken(result.token);
+        state.localPeerId = Number(result.you?.peerId ?? 0);
+        applyRoom({ room: result.room, peers: result.peers || [] });
+        await openSocket();
+        return result;
+      } catch (error) {
+        const retriable = error.code === "room_not_found" || error.code === "http_404";
+        if (!retriable || attempt >= retryDelays.length) throw error;
+        await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+        attempt += 1;
+      }
+    }
   },
 
   async leave() {

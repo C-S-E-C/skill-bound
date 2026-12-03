@@ -807,7 +807,7 @@
 
             if (window.rtc && !webrtcHooked) {
                 webrtcHooked = true;
-                ["open", "close", "message", "state", "peers", "signal-sent", "error"].forEach((name) => {
+                ["open", "close", "message", "state", "ice", "peers", "signal-sent", "error"].forEach((name) => {
                     window.rtc.on(name, (detail) => {
                         const level = name === "error" ? "error" : name === "open" ? "info" : "debug";
                         appendTimed(webrtcTab, level, name, detail);
