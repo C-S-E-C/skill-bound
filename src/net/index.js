@@ -108,7 +108,9 @@ const state = {
 };
 
 let socket = null;
-let token = localStorage.getItem(TOKEN_KEY) || null;
+// sessionStorage, not localStorage: the token is a per-tab session identity.
+// Sharing it across tabs makes two tabs look like the same player.
+let token = sessionStorage.getItem(TOKEN_KEY) || null;
 let pingTimer = null;
 
 async function request(path, { method = "GET", body } = {}) {
@@ -136,7 +138,7 @@ async function request(path, { method = "GET", body } = {}) {
 function rememberToken(next) {
   if (!next) return;
   token = next;
-  localStorage.setItem(TOKEN_KEY, next);
+  sessionStorage.setItem(TOKEN_KEY, next);
 }
 
 function applyRoom(payload) {
@@ -156,12 +158,17 @@ function openSocket() {
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     if (token) url.searchParams.set("token", token);
 
+    // Never leave the previous socket open: two live sockets to the same room
+    // make the server kick one and the session flaps.
+    if (socket && socket.readyState <= WebSocket.OPEN) socket.close();
+
     const ws = new WebSocket(url);
     socket = ws;
 
     ws.addEventListener("open", () => {
       state.connected = true;
       state.server = url.host;
+      setPingInterval();
       emit("connected", { server: url.host });
     });
 
@@ -277,7 +284,7 @@ export const net = {
     if (!session) {
       // Token expired or the room is gone: fall back to a fresh match.
       token = null;
-      localStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
       await net.findPerson({ mode: "2vs2" });
       return;
     }
