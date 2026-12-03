@@ -351,7 +351,10 @@ class PairingHandlerClass {
         // The room code comes from the server now — it is the only code another
         // player can actually join with.
         const roomCode = net.status().room?.code;
-        if (roomCode) {
+        // room.code is this member's own invite code. Only the host advertises it;
+        // a joiner showing its own code would point friends at a different room.
+        if (roomCode && net.status().host) {
+            sessionStorage.setItem("inviteCode", roomCode);
             await this.showJoinCode(roomCode);
             return;
         }
@@ -392,7 +395,7 @@ class PairingHandlerClass {
 
         pairEls.screen1.self.style.display = "none";
         pairEls.screen2.self.style.display = "flex";
-        pairEls.screen2.statusText.innerText = "Joining private room...";
+        pairEls.screen2.statusText.innerText = "Joined. Waiting for the host...";
         this.renderPlayers();
         this.sendRequestPair(parsed.peerId);
     }

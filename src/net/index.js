@@ -113,6 +113,7 @@ const state = {
   localPeerId: null,
   server: null,
   room: null,
+  host: false,
   peers: new Map(),
 };
 
@@ -352,6 +353,7 @@ function handleServerMessage(message, pending = {}) {
         roomCode: message.room?.code,
       });
       state.localPeerId = Number(message.peerId);
+      state.host = Boolean(message.host);
       applyRoom(message);
       emit("state", { connected: true, localPeerId: state.localPeerId });
       emit("room", {
@@ -616,6 +618,7 @@ export const net = {
 
   status() {
     return {
+      host: Boolean(state.host),
       connected: state.connected,
       localPeerId: state.localPeerId,
       server: state.server,
