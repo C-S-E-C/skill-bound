@@ -76,6 +76,20 @@ function parsePairPayload(packet) {
     return null;
 }
 
+/**
+ * Wire format of the current transport (`net.send`): the packet type is the
+ * first byte and the JSON body is everything after it. The old EasyTier API
+ * took `(type, payload, peerId)` as separate arguments; `net.send` takes
+ * `(bytes, peerId)`, so callers must encode here.
+ */
+function encodePairPacket(type, message) {
+    const payload = new TextEncoder().encode(JSON.stringify(message));
+    const packet = new Uint8Array(payload.length + 1);
+    packet[0] = type;
+    packet.set(payload, 1);
+    return packet;
+}
+
 function makeRoomId() {
     if (typeof generateRandomBase32Secret === "function") {
         return generateRandomBase32Secret(12).replace(/=+$/g, "");
@@ -215,13 +229,12 @@ class PairingHandlerClass {
             this.connectingPromise = (async () => {
                 try {
                     // The Worker owns the address; nothing here to configure.
+                    // It resolves once the socket said hello, so there is no
+                    // follow-up poll: waiting 9s for a session that was never
+                    // requested made "NEW ROOM" look frozen.
                     await net.connect();
                 } catch (error) {
                     if (!net.status().connected) throw error;
-                }
-
-                for (let attempt = 0; attempt < 90 && !net.status().connected; attempt += 1) {
-                    await sleep(100);
                 }
             })().finally(() => {
                 this.connectingPromise = null;
@@ -294,16 +307,21 @@ class PairingHandlerClass {
 
     sendPairMessage(peerId, type, data, response = false) {
         if (!peerId || peerId === this.localPeerId()) return;
+        // `net.send(bytes, peerId)`: type byte first, JSON body after it. The
+        // three-argument EasyTier call this replaced was silently a no-op with
+        // the current transport (peerId became NaN and nothing was written).
         net.send(
-            response
-                ? net.PacketType.RPC_RESPONSE
-                : net.PacketType.RPC_REQUEST,
-            JSON.stringify({
-                protocol: PAIR_PROTOCOL,
-                type,
-                roomId: this.RoomID,
-                data,
-            }),
+            encodePairPacket(
+                response
+                    ? net.PacketType.RPC_RESPONSE
+                    : net.PacketType.RPC_REQUEST,
+                {
+                    protocol: PAIR_PROTOCOL,
+                    type,
+                    roomId: this.RoomID,
+                    data,
+                },
+            ),
             peerId,
         );
     }
@@ -339,6 +357,10 @@ class PairingHandlerClass {
     }
 
     async publicPair() {
+        // Joining the public pool creates the room this page pairs inside. The
+        // page used to skip /findperson entirely, so on a fresh tab there was
+        // no socket, no peers and therefore nothing that could ever pair.
+        await this.ensureRoom();
         await this.startPairing(false);
         this.setStatus("Public pairing active. Searching for players on the room server...");
         this.syncObservedPeers();
@@ -369,6 +391,12 @@ class PairingHandlerClass {
         // The room code comes from the server now — it is the only code another
         // player can actually join with.
         const roomCode = net.status().room?.code;
+        // The last two hex digits of the join code are this room's verify code;
+        // the host must learn its own, or it refuses the very guests that typed
+        // the code it displayed ("Verification code mismatch").
+        if (roomCode) {
+            this.verifyCode = Number.parseInt(String(roomCode).slice(-2), 16) || 0;
+        }
         // room.code is this member's own invite code. Only the host advertises it;
         // a joiner showing its own code would point friends at a different room.
         if (roomCode && net.status().host) {
@@ -376,7 +404,6 @@ class PairingHandlerClass {
             await this.showJoinCode(roomCode);
             return;
         }
-        this.verifyCode = net.status().room ? Number.parseInt(String(roomCode).slice(-2), 16) : 0;
         this.setStatus(
             roomCode
                 ? `Join code: ${roomCode}`
@@ -469,13 +496,17 @@ class PairingHandlerClass {
         const start = Math.max(1, localPeerId - PUBLIC_SCAN_RADIUS);
         const end = Math.min(0xffffffff, localPeerId + PUBLIC_SCAN_RADIUS);
         try {
+            // `net.scanPeerIds()` resolves to bare peer ids (numbers); the old
+            // EasyTier one resolved to peer objects. Accept both.
             const peers = await net.scanPeerIds({
                 start,
                 end,
                 timeoutMs: 1200,
                 maxCount: PUBLIC_SCAN_RADIUS * 2 + 1,
             });
-            peers.forEach((peer) => this.sendRequestPair(peer.peerId));
+            uniqueNumbers(peers.map((peer) => Number(peer?.peerId ?? peer))).forEach(
+                (peerId) => this.sendRequestPair(peerId),
+            );
         } catch (error) {
             console.warn("Public peer scan failed:", error);
         } finally {
@@ -494,29 +525,34 @@ class PairingHandlerClass {
     handlePacket(packet) {
         const message = parsePairPayload(packet);
         if (!message) return;
+        // `net` reports the sender as `from` (with `peerId` as an alias). The
+        // old transport used `fromPeerId`, so every handler below used to get
+        // `undefined` and could not send a reply, which stalled the handshake.
+        const fromPeerId = Number(packet.from ?? packet.peerId);
+        if (!fromPeerId) return;
 
         switch (message.type) {
             case PACKET_TYPES.RequestPair:
-                this.handlePairRequest(packet.fromPeerId, message.data);
+                this.handlePairRequest(fromPeerId, message.data);
                 break;
             case PACKET_TYPES.RefusePair:
                 this.setStatus(message.data?.reason || "Pair request refused.");
                 break;
             case PACKET_TYPES.AcceptPair:
-                this.acceptRoom(message.data, packet.fromPeerId);
+                this.acceptRoom(message.data, fromPeerId);
                 break;
             case PACKET_TYPES.RedirectPair:
                 this.handleRedirect(message.data);
                 break;
             case PACKET_TYPES.UpdatePair:
             case PACKET_TYPES.SyncPair:
-                this.syncRoom(message.data, packet.fromPeerId);
+                this.syncRoom(message.data, fromPeerId);
                 break;
             case PACKET_TYPES.TeamChange:
                 this.handleTeamChange(message.data);
                 break;
             case PACKET_TYPES.StartBattle:
-                this.handleStartBattle(packet.fromPeerId, message.data);
+                this.handleStartBattle(fromPeerId, message.data);
                 break;
         }
     }
@@ -553,12 +589,15 @@ class PairingHandlerClass {
             this.players,
             mergePlayers(incomingPlayers, [data.player]),
         );
+        // Lowest peer id leads. Ordering the list by id makes both sides pick
+        // the same leader; with "whoever merged first" both public players
+        // considered themselves leader and ignored each other's updates.
         const mergedPeerList = uniqueNumbers([
             ...this.peerList,
             ...incomingPeerList,
             peerId,
             this.localPeerId(),
-        ]);
+        ]).sort((left, right) => left - right);
 
         if (mergedPlayers.length > this.maxPlayers()) {
             this.sendPairMessage(
@@ -624,6 +663,10 @@ class PairingHandlerClass {
         if (!this.peerList.includes(this.localPeerId())) {
             this.peerList.push(this.localPeerId());
         }
+        // Same rule as handlePairRequest: sorted ids, so everyone agrees on
+        // who `peerList[0]` is. Stable leadership is what lets the START vote
+        // reach a quorum instead of two "leaders" ignoring each other.
+        this.peerList.sort((left, right) => left - right);
         this.leaderPeerId = this.peerList[0] || this.leaderPeerId;
         const snapshotPlayers = Array.isArray(snapshot.players)
             ? snapshot.players.map(normalizePlayer)
@@ -771,6 +814,17 @@ class PairingHandlerClass {
             row.append(status, name, conn);
             pairEls.screen2.PlayerList.appendChild(row);
         });
+
+        // A full room has nothing left to wait for. The pairing handshake
+        // normally moves to the team screen; this is the fallback for when its
+        // packet is lost, and it never fires early enough to hide a join code.
+        if (
+            this.pairingActive &&
+            roster.size >= this.maxPlayers() &&
+            pairEls.screen2.self.style.display !== "none"
+        ) {
+            this.showTeamScreen();
+        }
     }
 
     renderTeams(pairEls) {
@@ -1010,4 +1064,4 @@ pairingHandler.connectET().catch((error) => {
 
 // Expose the top-level bindings so the other classic-era modules, which
 // read each other by bare name, keep resolving through the global object.
-Object.assign(window, { PACKET_TYPES, PAIR_PROTOCOL, PEER_SYNC_INTERVAL_MS, PUBLIC_SCAN_RADIUS, PUBLIC_VERIFY_CODE, PairingHandlerClass, assignRandomTeams, audio, fillTeams, formatRoomCode, makeRoomId, mergeNewPlayers, mergePlayers, normalizePlayer, pairingHandler, parsePairPayload, sleep, uniqueNumbers });
+Object.assign(window, { PACKET_TYPES, PAIR_PROTOCOL, PEER_SYNC_INTERVAL_MS, PUBLIC_SCAN_RADIUS, PUBLIC_VERIFY_CODE, PairingHandlerClass, assignRandomTeams, audio, encodePairPacket, fillTeams, formatRoomCode, makeRoomId, mergeNewPlayers, mergePlayers, normalizePlayer, pairingHandler, parsePairPayload, sleep, uniqueNumbers });
