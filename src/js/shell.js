@@ -699,9 +699,13 @@
     }
 
     function writeEntry(tab, level, values, meta) {
+        return pushEntry(tab, level, formatLine(values), meta);
+    }
+
+    function pushEntry(tab, level, message, meta) {
         const entry = {
             level: LEVELS[level] || "log",
-            message: formatLine(values),
+            message,
             time: new Date(),
             meta: meta || null,
         };
@@ -793,13 +797,20 @@
             "</div>",
     });
 
+    /** Display-only: strip JSON escape backslashes (WebRTC payloads are full of them). */
+    function deescapeForDisplay(text) {
+        return String(text)
+            .replace(/\\\\/g, "\\")
+            .replace(/\\"/g, '"')
+            .replace(/\\n/g, "\n")
+            .replace(/\\r/g, "")
+            .replace(/\\t/g, "\t");
+    }
+
     function appendTimed(tab, level, label, detail, meta) {
-        return writeEntry(
-            tab,
-            level,
-            [`[${new Date().toLocaleTimeString()}] ${label}`, detail || ""],
-            meta,
-        );
+        const line = formatLine([`[${new Date().toLocaleTimeString()}] ${label}`, detail || ""]);
+        // WebRTC events embed JSON-escaped payloads; show them readable.
+        return pushEntry(tab, level, tab.id === "webrtc" ? deescapeForDisplay(line) : line, meta);
     }
 
     function readJsonPayload(packet) {
@@ -900,17 +911,18 @@
         // client. Poll it so the panel reflects what is actually playing.
         // Live read-out plus controls, instead of a log: the audio owner lives in
         // the top document, so this is the only place its state is visible.
-        let audioWired = false;
         audioTimer = setInterval(() => {
             const audio = window.audioHandler;
             const status = typeof audio?.status === "function" ? audio.status() : null;
             if (!status) return;
 
-            const track = audioTab.querySelector?.("#audio-track") || document.getElementById("audio-track");
-            const clock = document.getElementById("audio-clock");
-            const toggle = document.getElementById("audio-toggle");
-            const stop = document.getElementById("audio-stop");
-            const volume = document.getElementById("audio-volume");
+            // The audio panel lives in the shell document (PiP window), not in
+            // the top document; query it through the tab.
+            const track = audioTab.querySelector?.("#audio-track");
+            const clock = audioTab.querySelector?.("#audio-clock");
+            const toggle = audioTab.querySelector?.("#audio-toggle");
+            const stop = audioTab.querySelector?.("#audio-stop");
+            const volume = audioTab.querySelector?.("#audio-volume");
             if (!track || !clock) return;
 
             const playing = Boolean(status.playing);
@@ -923,28 +935,35 @@
                 (playing ? "PLAYING" : "PAUSED") +
                 "   role=" + status.role;
             if (toggle) toggle.textContent = playing ? "Pause" : "Play";
-            if (volume && document.activeElement !== volume) {
+            if (volume && volume.ownerDocument.activeElement !== volume) {
                 volume.value = String(Math.round((status.volume ?? 1) * 100));
             }
 
-            if (audioWired) return;
-            audioWired = true;
-            toggle?.addEventListener("click", () => {
-                const owner = window.audioHandler;
-                if (owner.status().playing) owner.pause();
-                else owner.play();
-            });
-            stop?.addEventListener("click", () => {
-                const owner = window.audioHandler;
-                owner.pause?.();
-                owner.seek?.(0);
-            });
-            volume?.addEventListener("input", () => {
-                const owner = window.audioHandler;
-                const value = Number(volume.value) / 100;
-                if (typeof owner.setVolume === "function") owner.setVolume(value);
-                else owner.send?.("audio-volume", { volume: value });
-            });
+            // The panel is re-rendered whenever the shell opens, so wire the
+            // controls per element instead of once per process.
+            if (toggle && toggle.dataset.wired !== "1") {
+                toggle.dataset.wired = "1";
+                toggle.addEventListener("click", () => {
+                    const owner = window.audioHandler;
+                    if (owner.status().playing) owner.pause();
+                    else owner.play();
+                });
+            }
+            if (stop && stop.dataset.wired !== "1") {
+                stop.dataset.wired = "1";
+                stop.addEventListener("click", () => {
+                    const owner = window.audioHandler;
+                    owner.pause();
+                    owner.seek(0);
+                });
+            }
+            if (volume && volume.dataset.wired !== "1") {
+                volume.dataset.wired = "1";
+                volume.addEventListener("input", () => {
+                    const owner = window.audioHandler;
+                    owner.setVolume(Number(volume.value) / 100);
+                });
+            }
         }, 500);
 
         connectivityTimer = setInterval(updateConnectivityPanel, 1000);

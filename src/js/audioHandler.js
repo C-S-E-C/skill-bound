@@ -36,6 +36,28 @@
             return { role: "owner", ...this.state() };
         }
 
+        // The shell's Audio tab drives the owner directly. Iframe pages go
+        // through the MessageChannel instead.
+        play() {
+            return this.audio.play().catch(() => {});
+        }
+
+        pause() {
+            this.audio.pause();
+        }
+
+        seek(seconds) {
+            this.audio.currentTime = Math.max(0, Number(seconds) || 0);
+        }
+
+        setVolume(volume) {
+            this.audio.volume = Math.min(1, Math.max(0, Number(volume) || 0));
+        }
+
+        setMuted(muted) {
+            this.audio.muted = Boolean(muted);
+        }
+
         broadcast() {
             const state = this.state();
             this.ports.forEach((port) => port.postMessage(state));
