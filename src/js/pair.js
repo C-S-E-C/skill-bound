@@ -865,11 +865,13 @@ class PairingHandlerClass {
         sessionStorage.setItem("groupId", snapshot.roomId);
         sessionStorage.setItem("battlePeers", JSON.stringify(snapshot.peerList || []));
         sessionStorage.setItem("battlePlayers", JSON.stringify(snapshot.players || []));
-        open(
+        const url =
             `/battle.html?matchId=${encodeURIComponent(snapshot.roomId)}` +
-            `&battlefield=${encodeURIComponent(snapshot.battlefield || "air.map")}`,
-            "_self"
-        );
+            `&battlefield=${encodeURIComponent(snapshot.battlefield || "air.map")}`;
+        // Direct navigation. window.open(..., "_self") can be blocked by popup
+        // heuristics and silently does nothing, which looked like "START does
+        // nothing".
+        window.location.assign(url);
     }
 
     handleStartBattle(fromPeerId, data) {

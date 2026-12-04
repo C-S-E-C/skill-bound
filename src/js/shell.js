@@ -290,6 +290,62 @@
                 color: #b9c2d0;
                 word-break: break-word;
             }
+
+            /* Audio tab: a compact transport row, not a log. */
+            .audio-panel {
+                display: grid;
+                gap: 10px;
+                padding: 14px 16px;
+                font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace;
+                color: #b9c2d0;
+            }
+
+            .audio-line {
+                overflow: hidden;
+                color: #9fb0c8;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+
+            .audio-controls {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+            }
+
+            .audio-controls button {
+                padding: 5px 12px;
+                border: 1px solid rgba(148, 163, 184, 0.35);
+                border-radius: 4px;
+                background: rgba(255, 255, 255, 0.06);
+                color: #e6efff;
+                font: 700 11px/1 Arial, sans-serif;
+                letter-spacing: 0.08em;
+                text-transform: uppercase;
+                cursor: pointer;
+            }
+
+            .audio-controls button:hover {
+                border-color: rgba(56, 232, 255, 0.6);
+                background: rgba(56, 232, 255, 0.14);
+            }
+
+            .audio-vol {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                margin-left: auto;
+                font-size: 10px;
+                letter-spacing: 0.14em;
+                color: #7d8ba6;
+            }
+
+            #audio-volume {
+                width: 96px;
+                height: 3px;
+                accent-color: #38e8ff;
+                cursor: pointer;
+            }
         `;
         doc.head.appendChild(style);
     }
