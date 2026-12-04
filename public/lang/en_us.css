@@ -25,6 +25,7 @@
 .translate\.start-fight::before { content: "START FIGHT"; }
 .translate\.new-room::before { content: "NEW ROOM"; }
 .translate\.join-room::before { content: "JOIN ROOM"; }
+.translate\.return-match::before { content: "RETURN TO MATCH"; }
 .translate\.room-code::placeholder { content: "ROOM CODE"; }
 .translate\.waiting-for-players::before { content: "Waiting for players..."; }
 .translate\.choose-team::before { content: "Please choose your team"; }

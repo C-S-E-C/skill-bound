@@ -203,6 +203,7 @@ async function resetSession() {
   }
   socket = null;
   state.connected = false;
+  state.room = null;
   state.peers = new Map();
   token = null;
   sessionStorage.removeItem(TOKEN_KEY);
@@ -456,12 +457,8 @@ export const net = {
     connectPromise = (async () => {
       if (!token) {
         if (!allowCreate) return;
-        await net.findPerson({
-          mode: "2vs2",
-          teamMode: "random",
-          battlefield: localStorage.getItem("lastBattlefield") || "air.map",
-          name: localStorage.getItem("username") || "Player",
-        });
+        // Pairing only: the room server never learns the map or the player name.
+        await net.findPerson({ mode: "2vs2" });
         return;
       }
 
@@ -510,11 +507,15 @@ export const net = {
   /**
    * Find a room with a free slot, or create one.
    *
+   * The room server only pairs peers: it receives the mode (and optionally a
+   * capacity), never the map, team mode or player name. Those are game data and
+   * travel over the pairing packets once the DataChannel is open.
+   *
    * Single-flight and rate limited: each call creates a *new* identity, so two
    * calls in quick succession put the same player in the room twice and the first
    * one becomes a ghost nobody can dial.
    */
-  async findPerson({ mode, teamMode = "random", battlefield = "air.map", name, capacity } = {}) {
+  async findPerson({ mode, capacity } = {}) {
     if (findPromise) return findPromise;
 
     findPromise = (async () => {
@@ -527,7 +528,7 @@ export const net = {
       const startedAt = Date.now();
       const result = await request("/findperson", {
         method: "POST",
-        body: { mode, teamMode, battlefield, name, capacity },
+        body: { mode, capacity },
       });
       trace("findperson.result", {
         durationMs: Date.now() - startedAt,
@@ -566,14 +567,15 @@ export const net = {
    * drop the guest into a room of their own, which looks exactly like "connected
    * but no peers".
    */
-  async join(code, { name, retryDelays = [1500, 2500, 3500] } = {}) {
-    // Without a name the server can only list this member as "Player".
-    const payload = { code: String(code).trim().toUpperCase(), name };
+  async join(code, { retryDelays = [1500, 2500, 3500] } = {}) {
+    // The room server only needs the code; the player name travels over the
+    // pairing packets after the DataChannel opens.
+    const payload = { code: String(code).trim().toUpperCase() };
     let attempt = 0;
 
     for (;;) {
       try {
-        trace("join.start", { code: payload.code, name: payload.name, nameType: typeof payload.name });
+        trace("join.start", { code: payload.code });
         const result = await request("/join", { method: "POST", body: payload });
         trace("join.result", { peerId: result.you?.peerId, name: result.you?.name });
         rememberToken(result.token);
@@ -590,9 +592,12 @@ export const net = {
     }
   },
 
+  /**
+   * Leave the room and forget its token, so the next /findperson really creates
+   * a new room instead of resuming this one.
+   */
   async leave() {
-    await request("/leave", { method: "POST" }).catch(() => {});
-    await net.disconnect();
+    await resetSession();
   },
 
   /** Session snapshot, used to resume after a reload. */

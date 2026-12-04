@@ -96,7 +96,9 @@ Object.defineProperty(window, "selfState", {
 | `src/js/energy.js` | **孤儿文件**，没有任何页面加载它（曾对应一个不存在的 `energy.html`）。 |
 | `src/js/pair.js` | **配对页**，见下节。 |
 | `src/js/battle.js` | **对战页主逻辑**，见下节。 |
-| `src/js/battle-render.js` | **对战页渲染**，见下节。 |
+| `src/battle/engine.js` | 对战引擎入口：地图加载、物理/渲染的粘合层。 |
+| `src/battle/physics.js` | **Rapier 2D**：瓦片碰撞体、角色控制器、固定步长。 |
+| `src/battle/view.js` | **PixiJS**：瓦片池、玩家精灵、相机、调试线。 |
 
 ## 联机
 
@@ -106,8 +108,8 @@ Object.defineProperty(window, "selfState", {
 
 ```js
 window.net                      // 控制面，Cloudflare Worker + Durable Object
-  findPerson({mode, teamMode, battlefield, name}) -> { room, you, peers }
-  joinRoom(roomId, code) / leaveRoom() / getRoom(roomId) / getIce()
+  findPerson({mode, capacity?}) -> { room, you, peers }
+  join(code) / leave() / getIce() / session()
   connect()                     // 页面跳转后按 sessionStorage 里的房间恢复
   status() -> { connected, localPeerId, server, room, peerCount }
   send(bytes, peerId) / broadcast(bytes)     // 转交给 rtc，走 DataChannel
@@ -121,6 +123,10 @@ window.rtc                      // 数据面
 
 完整接口（REST 路径、请求体、返回字段、WebSocket 事件表、Durable Object 结构）
 写在 [cfworkers.md](cfworkers.md)。
+
+**服务端只做配对**：`findPerson` / `join` 只带 `mode`、`capacity`、房间码，
+地图、队伍模式和玩家名都通过 `skillbound.pairing.v2` 配对包在 DataChannel 上
+交换，Worker 不保存这些字段。
 
 **peer id 是数字**：Worker 给每个连接分配一个 1..4294967295 的整数 id。
 `pair.js` 用它做 Map 键，并格式化成房间码（`0x` + 8 位十六进制 + 2 位校验码），
@@ -161,7 +167,7 @@ CPU 计费都不允许把 30Hz 的对战帧塞进去。
 ### `battle.js` 的流程
 
 ```
-init()                    → cacheDom / bindEvents / bindGamepadEvents / 读会话
+init()                    → cacheDom / createBattleEngine / loadMap / bindEvents
 connectBattleWebRTC()     → 等 window.net 就绪 → 恢复房间会话
                           → 订阅 rtc 的 open/message/close/error
                           → 对每个对手 rtc.connect(peerId)
@@ -169,41 +175,39 @@ applyInitialPlayers()     → 从 sessionStorage 取本局玩家
 gameLoop(timestamp)       → requestAnimationFrame 主循环
 ```
 
-主循环每帧做四件事：`pollGamepad()` → `updateSelfMovement(dt)` → `updateCamera()` →
-`renderProjectiles()` / `renderEffects()`。
+主循环每帧做三件事：`pollGamepad()` → `updateSelfMovement(dt)` → `engine.render(dt)`。
 
-`updateSelfMovement()` 按 `BASIC_MOVE_SPEED` 积分位移，逐轴做格子碰撞
-（`isBlockedByTile`），并且每 `SEND_INTERVAL_MS`（32ms，约 31Hz）把自己的位置
-打包成 `player_update` 广播出去。
+`updateSelfMovement()` 只负责把输入方向交给 Rapier 的角色控制器，再把物理位置
+写回 `selfState`；每 `SEND_INTERVAL_MS`（32ms，约 31Hz）把自己的位置打包成
+`player_update` 广播出去。碰撞、滑墙和边界都由物理层完成，不再手写逐轴
+`isBlockedByTile` 判定。
 
-### 当前未完成的部分
-
-- `gameLoop` 里调用的是 `renderProjectiles([])`——**弹道系统还没接上**，每帧清空白画布。
-- `renderEffects()` 是空函数，只把统计清零。
-- `Movement` 之外的战斗逻辑（伤害、血量结算）没有实现。
-
-所以现在的对战页实际能跑的是"移动 + 同步 + 校验"，不是完整的战斗。
-
-### `battle-render.js` 的渲染方式
-
-混合方案，不是纯 canvas：
+### 对战引擎（`src/battle/`）
 
 | 层 | 实现 |
 | --- | --- |
-| 地图瓦片 | `<canvas>` 2D，尺寸是 `mapWidth × TILE_SIZE`（100×32 = 3200px），启动时**只画一次** |
-| 弹道 | 另一张同尺寸 `<canvas>`，每帧 `clearRect` 后重画 |
-| 玩家 | **DOM `<div>`**，绝对定位，由 `renderPlayers()` 整层重建 |
-| 镜头 | 不移动 canvas，而是给 `worldLayer` 加 `transform: translate(tx, ty)` |
+| 地图瓦片 | PixiJS `Sprite` 池，只保留视口内（含 1 格余量）的瓦片，相机跨格时重建 |
+| 玩家 | PixiJS `Container`（圆形 + 名字），远端位置按 `dt` 插值，超过 320px 视为传送 |
+| 镜头 | 平移世界容器（`world.position`），本地玩家仍由 DOM 自绘、固定在屏幕中心 |
+| 物理 | Rapier 2D：每行连续实心瓦片合并成一个 cuboid，再补四面边界墙 |
+| 玩家碰撞 | `KinematicCharacterController`，半径 14，固定 1/60s 步长，最多补 5 步/帧 |
+| 调试 | F3 的路线直接画在 Pixi `Graphics` 层上，不再有独立的 debug canvas |
 
-`battle-render.js` 与 `battle.js` 是**互相引用**的：渲染层读 `battle.js` 里的
-`dom`、`players`、`selfState`、`mapWidth`、`TILE_SIZE`；`battle.js` 调用渲染层的
-`renderMap()`、`renderPlayers()`、`updateCamera()` 等。这是全局脚本时代的产物，
-也是把它们改成 ES 模块时最麻烦的一点（循环依赖）。
+`selfState` 仍是联机协议看到的位置来源；服务器下发的位置只有偏离超过 12px 才会
+`teleportIfFar()` 纠正，避免回声把本地移动拉回去。出生点会先做"圆形碰撞体是否
+压墙"的检查，必要时螺旋搜索最近的空位，防止角色卡在墙里动不了。
 
-已知的两个性能问题（还没修）：
+**依赖体积**：`@dimforge/rapier2d-compat` 把 wasm 以 base64 内联，`battle.js`
+产物约 3.7MB（gzip 1.4MB）。如果以后要压体积，可换非 compat 的
+`@dimforge/rapier2d`（独立 .wasm）或用动态 `import()` 拆包。
 
-1. `renderPlayers()` 每次玩家更新都 `innerHTML = ""` 整层重建，而更新频率是 31Hz；
-2. `updateCamera()` 每帧调 `getBoundingClientRect()`，触发同步布局。
+### 当前未完成的部分
+
+- 弹道系统还没接上：Pixi 场景只有瓦片、玩家和调试三个层，没有 projectile 层。
+- 特效层是空的，`renderEffects` 一类的统计占位已随旧渲染器一起删除。
+- `Movement` 之外的战斗逻辑（伤害、血量结算）没有实现。
+
+所以现在的对战页实际能跑的是"移动 + 同步 + 校验"，不是完整的战斗。
 
 ### `pair.js`：匹配
 

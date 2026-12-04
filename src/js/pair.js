@@ -45,6 +45,50 @@ function displayName() {
     );
 }
 
+/** Everything the room/battle flow leaves behind in sessionStorage. */
+const ROOM_STORAGE_KEYS = [
+    "cfToken",
+    "matchId",
+    "sessionId",
+    "groupId",
+    "battlefield",
+    "battlePeers",
+    "battlePlayers",
+    "inviteCode",
+];
+
+/** A previous match we could jump back into (written when START navigates). */
+function previousMatchInfo() {
+    const matchId =
+        sessionStorage.getItem("matchId") ||
+        sessionStorage.getItem("sessionId") ||
+        sessionStorage.getItem("groupId");
+    if (!matchId) return null;
+    return {
+        matchId,
+        battlefield: sessionStorage.getItem("battlefield") || "air.map",
+    };
+}
+
+/**
+ * Start from a clean slate. The remembered `cfToken`/room makes /findperson
+ * resume the previous room (`ensureRoom()` returns early on it), which made
+ * "NEW ROOM" and "JOIN" land in the old match.
+ */
+async function resetRoomSession() {
+    if (typeof net !== "undefined" && (net.status().connected || net.status().room)) {
+        await net.leave().catch(() => {});
+    }
+    ROOM_STORAGE_KEYS.forEach((key) => sessionStorage.removeItem(key));
+    document.getElementById("return-match")?.setAttribute("hidden", "");
+    pairingHandler.players = [];
+    pairingHandler.peerList = [];
+    pairingHandler.startVotes = [];
+    pairingHandler.hostPeerId = null;
+    pairingHandler.isRoomHost = false;
+    pairingHandler.pairingActive = false;
+}
+
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -191,6 +235,10 @@ class PairingHandlerClass {
         this.teamMode = "random";
         this.battlefield = "air.map";
         this.leaderPeerId = null;
+        // The room's *creator* owns the map/team setup, independent of who leads
+        // the START vote. Both are synced over the pairing packets.
+        this.isRoomHost = false;
+        this.hostPeerId = null;
         this.isPrivate = false;
         this.pairingActive = false;
         this.verifyCode = PUBLIC_VERIFY_CODE;
@@ -343,6 +391,8 @@ class PairingHandlerClass {
         this.battlefield = pairEls.screen1.battlefield;
         this.RoomID = makeRoomId();
         this.isPrivate = isPrivate;
+        this.isRoomHost = Boolean(net.status().host);
+        this.hostPeerId = this.isRoomHost ? this.localPeerId() : this.hostPeerId;
         this.pairingActive = true;
         this.verifyCode = PUBLIC_VERIFY_CODE;
         this.CurStat = isPrivate ? this.Stats.PrivateRoom : this.Stats.OpenToPublic;
@@ -362,6 +412,7 @@ class PairingHandlerClass {
         // no socket, no peers and therefore nothing that could ever pair.
         await this.ensureRoom();
         await this.startPairing(false);
+        this.refreshHostInfo();
         this.setStatus("Public pairing active. Searching for players on the room server...");
         this.syncObservedPeers();
     }
@@ -372,18 +423,31 @@ class PairingHandlerClass {
         const pairEls = await this.getPairEls();
         // The select stores 1..4 but the API wants "1vs1".."4vs4".
         const players = Number(pairEls.screen1.mode) || 2;
-        await net.findPerson({
-            mode: `${players}vs${players}`,
-            teamMode: pairEls.screen1.teamMode,
-            battlefield: pairEls.screen1.battlefield,
-            name: displayName(),
-        });
+        // The room server only pairs: map/team mode/name are sent to the peers
+        // over the pairing packets once the DataChannel is open.
+        await net.findPerson({ mode: `${players}vs${players}` });
+    }
+
+    /**
+     * The room's creator owns the map/team setup. The server knows who that is
+     * (`host` flag); a joining client learns it from the join code / peer list.
+     */
+    refreshHostInfo() {
+        this.isRoomHost = Boolean(net.status().host);
+        if (this.isRoomHost) {
+            this.hostPeerId = this.localPeerId();
+        } else if (!this.hostPeerId) {
+            const hostPeer = net.listPeers().find((peer) => peer.host);
+            this.hostPeerId = hostPeer ? Number(hostPeer.peerId) : null;
+        }
+        return this.hostPeerId;
     }
 
     async privatePair() {
         await this.startPairing(true);
         await this.setStatus("Connecting to the room server...");
         await this.ensureRoom();
+        this.refreshHostInfo();
         // startPairing() ran while still disconnected, so finishConnection() never
         // installed the event subscriptions. Do it now that the socket is live.
         await this.connectET();
@@ -422,7 +486,7 @@ class PairingHandlerClass {
         // Join the host's room through the server. Calling connectET() first
         // would create a *new* room for the guest and the two would never meet.
         await this.setStatus("Connecting to the room server...");
-        await net.join(String(rawCode).trim().toUpperCase(), { name: displayName() });
+        await net.join(String(rawCode).trim().toUpperCase());
         await this.connectET();
 
         this.mode = pairEls.screen1.mode;
@@ -430,6 +494,9 @@ class PairingHandlerClass {
         this.battlefield = pairEls.screen1.battlefield;
         this.RoomID = makeRoomId();
         this.isPrivate = true;
+        // The join code encodes the host's peer id; the host owns the map.
+        this.isRoomHost = false;
+        this.hostPeerId = parsed.peerId;
         this.pairingActive = true;
         this.verifyCode = parsed.verifyCode;
         this.CurStat = this.Stats.InRoom;
@@ -589,15 +656,19 @@ class PairingHandlerClass {
             this.players,
             mergePlayers(incomingPlayers, [data.player]),
         );
-        // Lowest peer id leads. Ordering the list by id makes both sides pick
-        // the same leader; with "whoever merged first" both public players
-        // considered themselves leader and ignored each other's updates.
+        // Public rooms: lowest peer id leads, so both sides pick the same
+        // leader. Private rooms keep insertion order: `peerList[0]` must stay
+        // the room creator, otherwise a guest with a smaller id would take
+        // over and its map/mode choices would win.
         const mergedPeerList = uniqueNumbers([
             ...this.peerList,
             ...incomingPeerList,
             peerId,
             this.localPeerId(),
-        ]).sort((left, right) => left - right);
+        ]);
+        if (!this.isPrivate) {
+            mergedPeerList.sort((left, right) => left - right);
+        }
 
         if (mergedPlayers.length > this.maxPlayers()) {
             this.sendPairMessage(
@@ -615,6 +686,9 @@ class PairingHandlerClass {
         this.startVotes = this.startVotes.filter((peerId) =>
             this.players.some((player) => player.peerId === peerId),
         );
+        // Send the host's *current* map choice, not what it captured when
+        // pairing started, so the joiner adopts the real room map immediately.
+        if (this.isRoomHost) this.syncBattlefieldFromSelect();
         this.sendPairMessage(peerId, PACKET_TYPES.AcceptPair, this.roomSnapshot(), true);
         this.broadcastRoomUpdate();
         this.showTeamScreen();
@@ -635,6 +709,24 @@ class PairingHandlerClass {
 
     syncRoom(snapshot, fromPeerId = null) {
         if (!snapshot) return;
+
+        // The room *creator* owns the map. Learn who that is and accept its
+        // battlefield before the leader guards below: in a public room the
+        // START leader can be a joiner, and a leader snapshot must not move the
+        // map. A joiner's select is corrected to match the host's.
+        const snapshotHostId = Number(snapshot.hostPeerId) || 0;
+        if (snapshotHostId && !this.hostPeerId) this.hostPeerId = snapshotHostId;
+        const senderIsHost = Boolean(this.hostPeerId) &&
+            Number(fromPeerId) === Number(this.hostPeerId);
+        if (
+            senderIsHost &&
+            !this.isRoomHost &&
+            snapshot.battlefield &&
+            snapshot.battlefield !== this.battlefield
+        ) {
+            this.applyRoomBattlefield(snapshot.battlefield);
+        }
+
         if (Number(snapshot.mode) !== this.mode) return;
 
         const snapshotLeaderId = Number(snapshot.leaderPeerId || snapshot.peerList?.[0]);
@@ -657,16 +749,16 @@ class PairingHandlerClass {
         }
 
         this.RoomID = snapshot.roomId || this.RoomID;
-        this.battlefield = snapshot.battlefield || this.battlefield;
         this.teamMode = snapshot.teamMode || this.teamMode;
         this.peerList = uniqueNumbers(snapshot.peerList || this.peerList);
         if (!this.peerList.includes(this.localPeerId())) {
             this.peerList.push(this.localPeerId());
         }
-        // Same rule as handlePairRequest: sorted ids, so everyone agrees on
-        // who `peerList[0]` is. Stable leadership is what lets the START vote
-        // reach a quorum instead of two "leaders" ignoring each other.
-        this.peerList.sort((left, right) => left - right);
+        // Same rule as handlePairRequest: public rooms sort by id so everyone
+        // agrees on `peerList[0]`; private rooms keep the creator first.
+        if (!this.isPrivate) {
+            this.peerList.sort((left, right) => left - right);
+        }
         this.leaderPeerId = this.peerList[0] || this.leaderPeerId;
         const snapshotPlayers = Array.isArray(snapshot.players)
             ? snapshot.players.map(normalizePlayer)
@@ -696,6 +788,7 @@ class PairingHandlerClass {
             mode: this.mode,
             teamMode: this.teamMode,
             battlefield: this.battlefield,
+            hostPeerId: this.hostPeerId,
             leaderPeerId: this.leaderPeerId,
             peerList: this.peerList,
             startVotes: this.startVotes,
@@ -704,6 +797,7 @@ class PairingHandlerClass {
     }
 
     broadcastRoomUpdate() {
+        if (this.isRoomHost) this.syncBattlefieldFromSelect();
         const snapshot = this.roomSnapshot();
         this.peerList.forEach((peerId) => {
             this.sendPairMessage(peerId, PACKET_TYPES.UpdatePair, snapshot);
@@ -750,11 +844,28 @@ class PairingHandlerClass {
         net.listPeers().forEach((peer) => {
             const peerId = Number(peer.peerId);
             if (!peerId || known.has(peerId)) return;
-            this.players.push(
-                normalizePlayer({ peerId, name: peer.name, team: peer.team }),
-            );
+            // The room server no longer sends names (always "Player"); the real
+            // one arrives in the pairing packet and replaces this placeholder.
+            this.players.push(normalizePlayer({ peerId, team: peer.team }));
             known.add(peerId);
+            // Keep the peer list in step with the authoritative roster: if the
+            // pairing handshake missed this member, its START vote would be
+            // rejected as "unknown peer" and the room would sit at 1/2 forever.
+            if (!this.peerList.includes(peerId)) {
+                this.peerList.push(peerId);
+                if (!this.isPrivate) this.peerList.sort((left, right) => left - right);
+            }
         });
+
+        // A private room's host must stay first: `peerList[0]` is the leader,
+        // and a roster-only member must not take that role (both sides would
+        // start the match on their own roomId).
+        if (this.isPrivate && this.hostPeerId) {
+            const hostId = Number(this.hostPeerId);
+            if (this.peerList.includes(hostId) && this.peerList[0] !== hostId) {
+                this.peerList = [hostId, ...this.peerList.filter((peerId) => peerId !== hostId)];
+            }
+        }
 
         return this.players;
     }
@@ -778,7 +889,8 @@ class PairingHandlerClass {
         net.listPeers().forEach((peer) => {
             const peerId = Number(peer.peerId);
             if (!peerId) return;
-            if (!roster.has(peerId)) roster.set(peerId, { peerId, name: peer.name || "Player" });
+            // Names are not part of the room server contract any more.
+            if (!roster.has(peerId)) roster.set(peerId, { peerId, name: "Player" });
         });
         // The local row shows the player's own name; the tag on the right already
         // says "you", so the label does not need to repeat it.
@@ -835,11 +947,17 @@ class PairingHandlerClass {
         this.renderTeam(pairEls.screen3.ourTeam, teamA, "A");
         this.renderTeam(pairEls.screen3.opponentTeam, teamB, "B");
 
+        // The host's select is the room's map. Re-reading it here means a pick
+        // made after pairing started (or after the map list finished loading)
+        // is still honoured, and the screen shows the truth.
+        if (this.isRoomHost) this.syncBattlefieldFromSelect();
+
         const startVotesRequired = this.requiredStartVotes();
         const localVoted = this.startVotes.includes(localPeerId);
         this.syncRosterFromServer();
         const roomPlayerCount = Math.max(this.players.length, this.peerList.length);
         pairEls.screen3.statusText.innerText =
+            `Map ${this.battlefield || "-"} | ` +
             `Players ${roomPlayerCount}/${this.maxPlayers()} ` +
             `Start ${this.startVotes.length}/${startVotesRequired}`;
         pairEls.screen3.startBattle.disabled = localVoted || roomPlayerCount < 2;
@@ -928,26 +1046,76 @@ class PairingHandlerClass {
         window.location.assign(url);
     }
 
+    /**
+     * Re-read the battlefield select when the match actually starts. The value
+     * captured by `startPairing()` can be empty if the map list had not finished
+     * loading yet, which silently turned every match into the air.map default.
+     */
+    syncBattlefieldFromSelect() {
+        const value = document.getElementById("map-choice")?.value;
+        if (value) this.battlefield = value;
+        return this.battlefield;
+    }
+
+    /** Adopt the leader's map and keep the select in sync with it. */
+    applyRoomBattlefield(map) {
+        if (!map) return this.battlefield;
+        this.battlefield = map;
+        const select = document.getElementById("map-choice");
+        const hasOption = !!select && Array.from(select.options || []).some(
+            (option) => option.value === map,
+        );
+        if (hasOption) select.value = map;
+        return this.battlefield;
+    }
+
     handleStartBattle(fromPeerId, data) {
         if (data?.startNow) {
-            if (Number(fromPeerId) !== Number(this.peerList[0])) return;
+            // Accept the leader's start packet even if our peer list order
+            // differs; membership (not list position) is what matters here.
+            if (!this.peerList.includes(Number(fromPeerId))) return;
             this.startBattle(data);
             return;
         }
-        const voterPeerId = Number(data?.peerId || fromPeerId || this.localPeerId());
-        if (!this.peerList.includes(voterPeerId)) return;
+
+        const localPeerId = this.localPeerId();
+        const voterPeerId = Number(data?.peerId || fromPeerId || localPeerId);
+        const knownVoter =
+            this.peerList.includes(voterPeerId) ||
+            this.players.some((player) => Number(player.peerId) === voterPeerId);
+        if (!knownVoter) return;
         if (Math.max(this.players.length, this.peerList.length) < 2) return;
+        if (!this.peerList.includes(voterPeerId)) {
+            // The roster knew this peer before the pairing packet did.
+            this.peerList.push(voterPeerId);
+            if (!this.isPrivate) this.peerList.sort((left, right) => left - right);
+        }
+
+        const isLocalVote = Number(fromPeerId) === Number(localPeerId);
         if (!this.startVotes.includes(voterPeerId)) {
             this.startVotes.push(voterPeerId);
         }
-        if (!this.isLeader()) {
-            this.sendPairMessage(this.peerList[0], PACKET_TYPES.StartBattle, {
-                peerId: voterPeerId,
+
+        // Send our own vote to every peer, not just `peerList[0]`. If the two
+        // sides disagree about who leads, a single "send to the leader" can be
+        // swallowed; every client seeing every vote removes that failure mode.
+        // Re-sending on every click also makes a lost vote retryable.
+        if (isLocalVote) {
+            this.peerList.forEach((peerId) => {
+                if (peerId === localPeerId) return;
+                this.sendPairMessage(peerId, PACKET_TYPES.StartBattle, {
+                    peerId: voterPeerId,
+                });
             });
+            this.broadcastRoomUpdate();
+        }
+
+        if (!this.isLeader()) {
             this.showTeamScreen();
             return;
         }
         if (this.startVotes.length >= this.requiredStartVotes()) {
+            if (this.isRoomHost) this.syncBattlefieldFromSelect();
             const snapshot = { ...this.roomSnapshot(), startNow: true };
             this.peerList.forEach((peerId) => {
                 this.sendPairMessage(peerId, PACKET_TYPES.StartBattle, snapshot);
@@ -955,7 +1123,6 @@ class PairingHandlerClass {
             this.startBattle(snapshot);
             return;
         }
-        this.broadcastRoomUpdate();
         this.showTeamScreen();
     }
 
@@ -1035,31 +1202,53 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     startFightBtn?.addEventListener("click", () =>
-        startButton(startFightBtn, "Connecting...", () => pairingHandler.publicPair()),
+        startButton(startFightBtn, "Connecting...", async () => {
+            await resetRoomSession();
+            await pairingHandler.publicPair();
+        }),
     );
     newRoomBtn?.addEventListener("click", () =>
-        startButton(newRoomBtn, "Connecting...", () => pairingHandler.privatePair()),
+        startButton(newRoomBtn, "Connecting...", async () => {
+            await resetRoomSession();
+            await pairingHandler.privatePair();
+        }),
     );
     joinRoomBtn?.addEventListener("click", () =>
-        startButton(joinRoomBtn, "Connecting...", () =>
-            pairingHandler.joinPrivateRoom(roomCodeInput.value),
-        ),
+        startButton(joinRoomBtn, "Connecting...", async () => {
+            await resetRoomSession();
+            await pairingHandler.joinPrivateRoom(roomCodeInput.value);
+        }),
     );
     roomCodeInput?.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
-            startButton(joinRoomBtn, "Connecting...", () =>
-                pairingHandler.joinPrivateRoom(roomCodeInput.value),
-            );
+            startButton(joinRoomBtn, "Connecting...", async () => {
+                await resetRoomSession();
+                await pairingHandler.joinPrivateRoom(roomCodeInput.value);
+            });
         }
     });
     startBattleBtn?.addEventListener("click", () =>
         pairingHandler.hostStartBattle(),
     );
+
+    // sessionStorage still remembers the previous match (token, match id,
+    // players): offer a way back instead of silently resuming it.
+    const returnMatchBtn = document.getElementById("return-match");
+    const previous = previousMatchInfo();
+    if (returnMatchBtn && previous) {
+        returnMatchBtn.hidden = false;
+        returnMatchBtn.addEventListener("click", () => {
+            window.location.assign(
+                `/battle.html?matchId=${encodeURIComponent(previous.matchId)}` +
+                `&battlefield=${encodeURIComponent(previous.battlefield)}`,
+            );
+        });
+    }
 });
 
-pairingHandler.connectET().catch((error) => {
-    console.error("Failed to connect to the room server:", error);
-});
+// Do not auto-resume the previous room here: a player landing on this page may
+// want a fresh match, and a remembered token made /findperson reuse the old
+// room. "Return to match" is an explicit button instead.
 
 
 // Expose the top-level bindings so the other classic-era modules, which

@@ -25,6 +25,7 @@
 .translate\.start-fight::before { content: "开始战斗"; }
 .translate\.new-room::before { content: "新建房间"; }
 .translate\.join-room::before { content: "加入房间"; }
+.translate\.return-match::before { content: "返回上局"; }
 .translate\.room-code::placeholder { content: "房间码"; }
 .translate\.waiting-for-players::before { content: "等待玩家加入..."; }
 .translate\.choose-team::before { content: "请选择你的队伍"; }

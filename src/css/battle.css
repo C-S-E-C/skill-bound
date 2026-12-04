@@ -67,27 +67,18 @@ body {
     background: #0d1320;
 }
 
-#world-layer {
+/* PixiJS canvas mount: the world is drawn here and moved by the camera. */
+#pixi-stage {
     position: absolute;
-    left: 0;
-    top: 0;
-    transform-origin: 0 0;
-    will-change: transform;
+    inset: 0;
+    overflow: hidden;
+    z-index: 0;
+    background: #0d1320;
 }
 
-#map-canvas,
-#projectile-canvas,
-#debug-canvas {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: auto;
-    height: auto;
+#pixi-stage canvas {
+    display: block;
     image-rendering: pixelated;
-}
-
-#projectile-canvas {
-    pointer-events: none;
 }
 
 #countdown {
@@ -115,85 +106,31 @@ body {
     display: none;
 }
 
-#debug-canvas {
-    pointer-events: none;
-    display: none;
-}
-
-#battle-root.debug-mode #debug-canvas {
-    display: block;
-    z-index: 30;
-}
-
 #debug-status {
+    /* F3 overlay: sits on top of the game, no panel behind it. */
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    z-index: 45;
     max-width: min(52vw, 520px);
     overflow: hidden;
     color: #fff;
     font: 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
     white-space: pre;
     text-align: right;
+    pointer-events: none;
+    text-shadow: 0 0 4px #000, 0 1px 2px #000;
 }
 
 #battle-root.debug-mode #debug-status {
     display: block;
 }
 
-#players-layer {
-    position: absolute;
-    left: 0;
-    top: 0;
-    z-index: 10;
-}
-
-.player {
-    position: absolute;
-    width: 28px;
-    height: 28px;
-    margin-left: -14px;
-    margin-top: -14px;
-    border-radius: 50%;
-    background: var(--other);
-    border: 2px solid #e9f5ff;
-    box-shadow: 0 0 12px rgba(51, 181, 255, 0.6);
-}
-
-.player.team-B { background: var(--other2); box-shadow: 0 0 12px rgba(255, 95, 149, 0.6); }
-
-.player-name {
-    position: absolute;
-    top: -18px;
-    left: 50%;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    font-size: 11px;
-    text-shadow: 0 0 4px #000;
-}
-
-#self-layer {
-    pointer-events: none;
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-}
-
-#self-avatar {
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    background: var(--self);
-    border: 2px solid #d6ffe6;
-    box-shadow: 0 0 16px rgba(55, 240, 125, 0.7);
-}
-
-#self-name {
-    font-size: 12px;
-    text-shadow: 0 0 4px #000;
-}
+/*
+ * Players (including the local one) are drawn by PixiJS now, so there is no
+ * DOM self layer: mixing a DOM avatar with Pixi circles made the two look and
+ * sit differently.
+ */
 
 #inventory {
     --inventory-size: clamp(184px, 24vmin, 250px);

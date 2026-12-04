@@ -66,12 +66,13 @@ Socket: wss://<worker-domain>/ws?token=...
 
 一次调用完成"找人 + 进房"。有符合条件的空位就加入，没有就新建。
 
+**服务端只做配对。** 请求里只有配对需要的字段；地图、队伍模式和玩家名都是
+业务数据，连上 DataChannel 后由客户端用配对包（`skillbound.pairing.v2`）交换，
+Worker 既不需要知道也不应该保存。
+
 ```json
 {
   "mode": "2vs2",
-  "teamMode": "random",
-  "battlefield": "air.map",
-  "name": "Player",
   "capacity": 4
 }
 ```
@@ -79,10 +80,10 @@ Socket: wss://<worker-domain>/ws?token=...
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
 | `mode` | 是 | `1vs1` / `2vs2` / `3vs3` / `4vs4` |
-| `teamMode` | 否 | `random`（默认）/ `manual` |
-| `battlefield` | 否 | 地图文件名，默认 `air.map` |
-| `name` | 否 | 显示名，截断到 24 字符 |
 | `capacity` | 否 | 默认由 `mode` 推导（2/4/6/8） |
+
+旧客户端还会带 `teamMode` / `battlefield` / `name`：请忽略这些字段（不要报错），
+新客户端已经不再发送。
 
 响应 `200`（加入已有房间）或 `201`（新建）：
 
@@ -94,13 +95,11 @@ Socket: wss://<worker-domain>/ws?token=...
     "id": "k3n8x2qp4z",
     "code": "0x123456780A2A",
     "mode": "2vs2",
-    "teamMode": "random",
-    "battlefield": "air.map",
     "capacity": 4,
     "createdAt": 1764700000000
   },
   "peers": [
-    { "peerId": 2596069104, "name": "Player", "team": "B", "ready": false }
+    { "peerId": 2596069104, "team": "B", "ready": false }
   ]
 }
 ```
@@ -108,7 +107,8 @@ Socket: wss://<worker-domain>/ws?token=...
 - `you.peerId` — 数字，房间内身份，对局期间不变。
 - `you.verifyCode` — 0–255，与 peerId 拼成玩家可见的房间码。
 - `room.code` — `formatRoomCode()` 的输出，全大写。
-- `peers` — **不含自己**。
+- `peers` — **不含自己**。`peers[].name` 固定为 `"Player"`：服务端不再接收玩家名，
+  客户端显示的名字来自 DataChannel 上的配对包。
 
 ## POST /join
 
@@ -132,9 +132,9 @@ Socket: wss://<worker-domain>/ws?token=...
 
 ```json
 {
-  "room": { "mode": "2vs2", "capacity": 4, "battlefield": "air.map" },
+  "room": { "mode": "2vs2", "capacity": 4 },
   "peers": [
-    { "peerId": 305419896, "name": "Player", "team": "A", "ready": true, "host": true }
+    { "peerId": 305419896, "team": "A", "ready": true, "host": true }
   ]
 }
 ```
@@ -170,17 +170,17 @@ Socket: wss://<worker-domain>/ws?token=...
   "peerId": 305419896,
   "host": true,
   "room": { "id": "...", "code": "0x...", "mode": "2vs2", "capacity": 4 },
-  "peers": [{ "peerId": 2596069104, "name": "Player", "team": "B", "ready": false }]
+  "peers": [{ "peerId": 2596069104, "team": "B", "ready": false }]
 }
 ```
 
 其余事件：
 
 ```json
-{ "type": "peer-join",   "peer": { "peerId": 1, "name": "A", "team": "A", "ready": false } }
+{ "type": "peer-join",   "peer": { "peerId": 1, "team": "A", "ready": false } }
 { "type": "peer-leave",  "peerId": 1 }
 { "type": "peer-update", "peer": { "peerId": 1, "team": "B", "ready": true } }
-{ "type": "room",        "room": { "mode": "2vs2", "battlefield": "air.map" } }
+{ "type": "room",        "room": { "mode": "2vs2", "capacity": 4 } }
 { "type": "signal",      "from": 2596069104, "data": { "sdp": "..." } }
 { "type": "signal",      "from": 2596069104, "data": { "candidate": "..." } }
 { "type": "error",       "code": "room_full", "message": "..." }

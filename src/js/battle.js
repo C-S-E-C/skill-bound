@@ -4,6 +4,8 @@
    Layer 2: map + other players
    ============================================ */
 
+import { createBattleEngine } from "../battle/engine.js";
+
 let TILE_SIZE = 32;
 const DEFAULT_MAP = "air.map";
 const DEFAULT_TILE = "A";
@@ -23,7 +25,6 @@ const TILE_IMAGES = {
     W: "/images/water.webp",
     B: "/images/block.webp",
 };
-const tileSpriteCache = new Map();
 
 let rtcReady = false;
 let rtcExpectedPeerIds = [];
@@ -35,12 +36,16 @@ const movementVotes = new Map();
 const movementResults = new Set();
 const debugState = {
     enabled: false,
+    // id -> { segments: [{ direct, shortest, smooth, at }] }
     routes: new Map(),
 };
+/** Keep recent movement routes on screen for a few seconds, not one frame. */
+const DEBUG_ROUTE_RETENTION_MS = 3000;
 let battlePeerIds = [];
 let battlePlayers = [];
 let myId = null;
 let sessionId = null;
+let sessionMismatchLogged = false;
 let battlefield = DEFAULT_MAP;
 let SelfUpdaateMessageCount = 0;
 let mapRows = [];
@@ -50,6 +55,25 @@ let mapHeight = 100;
 const players = new Map();
 let selfState = { id: null, name: "YOU", x: 1600, y: 1600, team: "A" };
 
+// Pixi + Rapier. Created in init(); null until then (or on pages where the
+// battle view failed to start).
+let engine = null;
+let battleRenderStats = {
+    canvasWidth: 0,
+    canvasHeight: 0,
+    terrainMs: 0,
+    playersMs: 0,
+    projectilesMs: 0,
+    effectsMs: 0,
+    projectileCount: 0,
+    effectCount: 0,
+    physicsMs: 0,
+    tileCount: 0,
+    playerCount: 0,
+    mapWidth: 0,
+    mapHeight: 0,
+};
+
 const keys = new Set();
 let lastFrameTime = 0;
 let lastSendTime = 0;
@@ -57,7 +81,6 @@ let started = false;
 let countdownActive = false;
 let countdownStartedAt = 0;
 let countdownTimer = null;
-let hasLoggedMissingTileSprite = false;
 const frameStats = {
     fps: 0,
     frameMs: 0,
@@ -69,11 +92,7 @@ const frameStats = {
 const dom = {
     sessionId: null,
     connectionState: null,
-    worldLayer: null,
-    mapCanvas: null,
-    projectileCanvas: null,
-    playersLayer: null,
-    debugCanvas: null,
+    pixiStage: null,
     debugStatus: null,
     scene: null,
     startGame: null,
@@ -138,12 +157,30 @@ async function init() {
     sessionStorage.setItem("matchId", sessionId);
 
     dom.sessionId.textContent = sessionId;
-    dom.selfName.textContent = myId;
+    setSelfName(myId);
     players.set(myId, selfState);
+
+    try {
+        engine = await createBattleEngine({
+            mount: dom.pixiStage,
+            tileSize: TILE_SIZE,
+            hitboxRadius: PLAYER_HITBOX_RADIUS,
+            moveSpeed: BASIC_MOVE_SPEED,
+            tileSources: TILE_IMAGES,
+        });
+    } catch (error) {
+        console.error("Battle engine failed to start:", error);
+        setStatus("Renderer failed to start: " + (error?.message || error));
+        return;
+    }
+    battleRenderStats = engine.stats;
 
     await loadMap(battlefield);
     await connectBattleWebRTC();
     bindEvents();
+    // Draw the local player before the first frame: it lives in the Pixi world
+    // now, not in a DOM layer pinned to the screen centre.
+    renderPlayers();
 
     requestAnimationFrame(gameLoop);
 }
@@ -151,11 +188,7 @@ async function init() {
 function cacheDom() {
     dom.sessionId = document.getElementById("session-id");
     dom.connectionState = document.getElementById("connection-state");
-    dom.worldLayer = document.getElementById("world-layer");
-    dom.mapCanvas = document.getElementById("map-canvas");
-    dom.projectileCanvas = document.getElementById("projectile-canvas");
-    dom.playersLayer = document.getElementById("players-layer");
-    dom.debugCanvas = document.getElementById("debug-canvas");
+    dom.pixiStage = document.getElementById("pixi-stage");
     dom.debugStatus = document.getElementById("debug-status");
     dom.scene = document.getElementById("scene");
     dom.startGame = document.getElementById("start-game");
@@ -165,6 +198,11 @@ function cacheDom() {
     dom.inventory = document.getElementById("inventory");
     dom.inventoryPageButton = document.getElementById("inventory-page-button");
     dom.gamepadPicker = document.getElementById("gamepad-picker");
+}
+
+/** The local player is drawn by PixiJS now; the DOM label is optional. */
+function setSelfName(name) {
+    if (dom.selfName) dom.selfName.textContent = name;
 }
 
 function bindEvents() {
@@ -211,9 +249,8 @@ function bindEvents() {
         keys.clear();
     });
 
-    window.addEventListener("resize", () => {
-        renderMap();
-    });
+    // The Pixi renderer resizes itself (`resizeTo`), so no resize handler is
+    // needed here; the next frame picks up the new viewport.
 
     // Battle starts automatically when every expected WebRTC peer confirms readiness.
     if (dom.startGame) dom.startGame.remove();
@@ -369,7 +406,16 @@ async function connectBattleWebRTC() {
         } catch {
             return;
         }
-        if (data.protocol !== BATTLE_PROTOCOL || data.sessionId !== sessionId) return;
+        if (data.protocol !== BATTLE_PROTOCOL) return;
+        if (data.sessionId !== sessionId) {
+            // A different matchId means the two clients did not agree on the
+            // room id, which silently drops every position update.
+            if (!sessionMismatchLogged) {
+                sessionMismatchLogged = true;
+                log(`Ignoring packets for session ${data.sessionId} (local ${sessionId})`);
+            }
+            return;
+        }
         handleMessage(data.payload, data);
         relayBattleEnvelope(data, event.peerId);
     });
@@ -616,7 +662,7 @@ function handleMessage(msg, envelope = null) {
         }
         if (msg.private?.name) {
             selfState.name = msg.private.name;
-            dom.selfName.textContent = msg.private.name;
+            setSelfName(msg.private.name);
         }
         log("Match joined.");
         return;
@@ -703,9 +749,14 @@ function applyGameState(state) {
             // The server can echo slightly stale self positions; throttle correction so local movement stays responsive.
             if (SelfUpdaateMessageCount % 10 === 0) {
                 selfState = { ...selfState, ...record };
+                const corrected = engine?.teleportIfFar(selfState.x, selfState.y);
+                if (corrected) {
+                    selfState.x = corrected.x;
+                    selfState.y = corrected.y;
+                }
             }
             SelfUpdaateMessageCount++;
-            dom.selfName.textContent = record.name;
+            setSelfName(record.name);
         }
     });
 
@@ -715,11 +766,34 @@ function applyGameState(state) {
     renderPlayers();
 }
 
+/**
+ * Append a movement route to the player's debug trail. The renderer fades
+ * segments out over DEBUG_ROUTE_RETENTION_MS, so a path stays visible for a
+ * few seconds instead of blinking for a single frame.
+ */
+function recordDebugRoute(id, route) {
+    const now = performance.now();
+    let trail = debugState.routes.get(id);
+    if (!trail) {
+        trail = { segments: [] };
+        debugState.routes.set(id, trail);
+    }
+    trail.segments.push({
+        direct: route.direct,
+        shortest: route.shortest,
+        smooth: route.smooth,
+        at: now,
+    });
+    trail.segments = trail.segments.filter(
+        (segment) => now - segment.at <= DEBUG_ROUTE_RETENTION_MS,
+    );
+}
+
 function validateRemoteMovement(id, previous, next, messageId) {
     if (!messageId || validatedMoveMessages.has(messageId)) return;
     validatedMoveMessages.add(messageId);
     const route = buildMovementRoutes(previous, next);
-    debugState.routes.set(id, route);
+    recordDebugRoute(id, route);
     const directDistance = distance(previous, next);
     const shortestDistance = route.shortest.length > 1
         ? routeLength(route.shortest)
@@ -818,7 +892,14 @@ function updateSinglePlayer(p, envelope = null) {
     players.set(id, record);
     if (id === String(myId)) {
         selfState = { ...selfState, ...record };
-        dom.selfName.textContent = record.name;
+        // The echo of our own movement is close to the body; only a real
+        // correction (respawn, cheat ruling) should move it.
+        const corrected = engine?.teleportIfFar(selfState.x, selfState.y);
+        if (corrected) {
+            selfState.x = corrected.x;
+            selfState.y = corrected.y;
+        }
+        setSelfName(record.name);
     }
 
     renderPlayers();
@@ -850,9 +931,7 @@ function gameLoop(timestamp) {
     lastFrameTime = timestamp;
     pollGamepad();
     updateSelfMovement(dt, timestamp);
-    updateCamera();
-    renderProjectiles([]);
-    renderEffects();
+    engine?.render(dt, selfState);
 
     frameStats.frameMs = performance.now() - frameStartedAt;
     frameStats.frames += 1;
@@ -867,33 +946,23 @@ function gameLoop(timestamp) {
 }
 
 function updateSelfMovement(dt, now) {
+    if (!engine) return;
     const dir = getInputDirection();
-    if (dir.dx === 0 && dir.dy === 0) return;
-    const moveX = dir.dx * BASIC_MOVE_SPEED * Speed_multifier * dt;
-    const moveY = dir.dy * BASIC_MOVE_SPEED * Speed_multifier * dt;
-    const projectedX = selfState.x + moveX;
-    const projectedY = selfState.y + moveY;
-    // Speed_multifier = Is_wall ? (-1 * Speed_multifier) : Speed_multifier;
-    const maxX = mapWidth * TILE_SIZE;
-    const maxY = mapHeight * TILE_SIZE;
+    const moving = dir.dx !== 0 || dir.dy !== 0;
 
-    const prevX = selfState.x;
-    const prevY = selfState.y;
-    const nextX = clamp(prevX + moveX, 0, maxX);
-    const nextY = clamp(prevY + moveY, 0, maxY);
+    // Rapier's character controller owns collision: it slides along walls and
+    // runs at a fixed 60Hz regardless of the render frame rate. selfState is
+    // just the mirror the netcode reads.
+    const position = engine.stepPlayer(
+        dt,
+        dir.dx,
+        dir.dy,
+        BASIC_MOVE_SPEED * Speed_multifier,
+    );
+    selfState.x = position.x;
+    selfState.y = position.y;
 
-    const canMoveDiagonal = !isBlockedByTile(nextX, nextY);
-
-    if (canMoveDiagonal) {
-        selfState.x = nextX;
-        selfState.y = nextY;
-    } else {
-        const canMoveX = !isBlockedByTile(nextX, prevY);
-        const canMoveY = !isBlockedByTile(prevX, nextY);
-        if (canMoveX) selfState.x = nextX;
-        if (canMoveY) selfState.y = nextY;
-    }
-
+    if (!moving) return;
     if (now - lastSendTime >= SEND_INTERVAL_MS) {
         lastSendTime = now;
         const update = {
@@ -1091,29 +1160,39 @@ function tileKey(tile) { return `${tile.x},${tile.y}`; }
 function distance(a, b) { return Math.hypot(b.x - a.x, b.y - a.y); }
 function routeLength(route) { return route.slice(1).reduce((sum, point, index) => sum + distance(route[index], point), 0); }
 
-function renderDebugRoutes() {
-    if (!dom.debugCanvas) return;
-    const canvas = dom.debugCanvas;
-    updateRenderCanvasSize();
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!debugState.enabled) return;
-    debugState.routes.forEach((route) => {
-        drawRoute(ctx, route.direct, "#fff");
-        drawRoute(ctx, route.shortest, "#39e06f");
-        drawRoute(ctx, route.smooth, "#33aaff");
-    });
+/**
+ * Load a map through the engine and mirror the tile data the netcode still
+ * uses for spawn fallbacks, movement validation and the debug route finder.
+ */
+async function loadMap(mapName) {
+    if (!engine) return;
+    const result = await engine.loadMap(mapName);
+    mapRows = engine.mapRows;
+    mapWidth = battleRenderStats.mapWidth || mapWidth;
+    mapHeight = battleRenderStats.mapHeight || mapHeight;
+    // Also visible in the event log, so "which map did this match load?" no
+    // longer needs the devtools network tab.
+    log(`Map: ${result?.name || mapName} (${mapWidth}x${mapHeight})`);
+    // Spawning inside a wall would freeze the character controller, so the
+    // engine snaps the body to the nearest walkable tile.
+    const position = engine.teleport(selfState.x, selfState.y);
+    selfState.x = position.x;
+    selfState.y = position.y;
 }
 
-function drawRoute(ctx, route, color) {
-    if (route.length < 2) return;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(route[0].x, route[0].y);
-    route.slice(1).forEach((point) => ctx.lineTo(point.x, point.y));
-    ctx.stroke();
+/** Push the current player roster to the renderer (self included). */
+function renderPlayers() {
+    // A `game_state` payload from a peer can arrive without us in it; keep the
+    // local record so the local circle is never destroyed by the roster sync.
+    if (engine && myId && !players.has(myId)) {
+        players.set(myId, { ...selfState, id: myId });
+    }
+    engine?.syncPlayers(players, String(myId));
+}
+
+function renderDebugRoutes() {
+    // The renderer draws these from world coordinates every frame.
+    engine?.setDebugRoutes(debugState.enabled ? debugState.routes : null);
 }
 
 function updateDebugOverlay() {
@@ -1133,10 +1212,11 @@ function updateDebugOverlay() {
     dom.debugStatus.textContent = [
         "F3 DEBUG",
         `FPS: ${(frameStats.fps || 0).toFixed(1)} | frame: ${frameStats.frameMs.toFixed(2)}ms`,
-        `Canvas: ${stats.canvasWidth || 0}x${stats.canvasHeight || 0}`,
-        `Canvas render: ${totalRenderMs.toFixed(2)}ms`,
+        `View: ${stats.canvasWidth || 0}x${stats.canvasHeight || 0} | map: ${stats.mapWidth || 0}x${stats.mapHeight || 0}`,
+        `Render: ${totalRenderMs.toFixed(2)}ms | physics: ${Number(stats.physicsMs || 0).toFixed(2)}ms`,
         `Terrain: ${Number(stats.terrainMs || 0).toFixed(2)}ms (${percent(stats.terrainMs)})`,
         `Players: ${Number(stats.playersMs || 0).toFixed(2)}ms (${percent(stats.playersMs)})`,
+        `Tiles: ${stats.tileCount || 0} | players drawn: ${stats.playerCount || 0}`,
         `Projectiles: ${Number(stats.projectilesMs || 0).toFixed(2)}ms / ${stats.projectileCount || 0} (${percent(stats.projectilesMs)})`,
         `Effects: ${Number(stats.effectsMs || 0).toFixed(2)}ms / ${stats.effectCount || 0} (${percent(stats.effectsMs)})`,
         `Self: (${Math.round(selfState.x)}, ${Math.round(selfState.y)})`,
@@ -1231,8 +1311,12 @@ function sanitizeMapName(mapName) {
 
 // Expose the top-level bindings so the other classic-era modules, which
 // read each other by bare name, keep resolving through the global object.
-Object.assign(window, { BASIC_MOVE_SPEED, BATTLE_PROTOCOL, BLOCK_TILE, DEFAULT_MAP, DEFAULT_TILE, DIAGONAL_SPEED_MULTIPLIER, GAMEPAD_DEADZONE, PLAYER_HITBOX_RADIUS, PLAYER_HITBOX_RADIUS_SQUARED, SEND_INTERVAL_MS, SelfUpdaateMessageCount, Speed_multifier, TILE_IMAGES, WATER_SPEED_MULTIPLIER, applyCredit, applyGameState, applyGamepadDeadzone, applyInitialPlayers, applyMovementResult, battlePeerIds, battlePlayers, battleSend, battlefield, beginAutomaticStart, bindEvents, bindGamepadEvents, bindInventoryEvents, buildGameState, buildMovementRoutes, cacheDom, circleIntersectsTile, clamp, countdownActive, countdownStartedAt, countdownTimer, cycleInventoryPage, debugState, distance, dom, drawRoute, netHandoffComplete, finalizeMovementVote, findShortestRoute, finishNetHandoff, frameStats, gameLoop, gamepadButtonAxis, gamepadState, getGamepadButtonSlot, getGamepadInventorySlot, getInputDirection, getMapCell, getMapCellByWorld, handleInventoryKey, handleMessage, hasLoggedMissingTileSprite, hashCode, inventoryState, isBlockedByTile, isGamepadPageButtonPressed, isTile, keys, lastFrameTime, lastSendTime, listGamepads, log, mapRows, movementResults, movementVoteThreshold, movementVotes, myId, playerCredits, players, pollGamepad, readBattleSession, readPlayerPos, readStickAxes, receiveMovementVote, reconnectTimers, recordMovementVote, refreshGamepadPicker, relayBattleEnvelope, renderDebugRoutes, routeLength, rtcExpectedPeerIds, rtcReady, sanitizeMapName, schedulePeerReconnect, seenBattleMessages, selectInventorySlot, sendBattleEnvelope, sessionId, setStatus, showInventory, smoothRoute, started, tileKey, tileSpriteCache, uniquePeerIds, updateDebugOverlay, updateSelfMovement, updateSinglePlayer, validateRemoteMovement, validatedMoveMessages, webrtcReadyPeers, worldToTile });
+Object.assign(window, { BASIC_MOVE_SPEED, BATTLE_PROTOCOL, BLOCK_TILE, DEFAULT_MAP, DEFAULT_TILE, DIAGONAL_SPEED_MULTIPLIER, GAMEPAD_DEADZONE, PLAYER_HITBOX_RADIUS, PLAYER_HITBOX_RADIUS_SQUARED, SEND_INTERVAL_MS, SelfUpdaateMessageCount, Speed_multifier, TILE_IMAGES, WATER_SPEED_MULTIPLIER, applyCredit, applyGameState, applyGamepadDeadzone, applyInitialPlayers, applyMovementResult, battlePeerIds, battlePlayers, battleSend, beginAutomaticStart, bindEvents, bindGamepadEvents, bindInventoryEvents, buildGameState, buildMovementRoutes, cacheDom, circleIntersectsTile, clamp, countdownActive, countdownStartedAt, countdownTimer, cycleInventoryPage, debugState, distance, dom, netHandoffComplete, finalizeMovementVote, findShortestRoute, finishNetHandoff, frameStats, gameLoop, gamepadButtonAxis, gamepadState, getGamepadButtonSlot, getGamepadInventorySlot, getInputDirection, getMapCell, getMapCellByWorld, handleInventoryKey, handleMessage, hashCode, inventoryState, isBlockedByTile, isGamepadPageButtonPressed, isTile, keys, lastFrameTime, lastSendTime, listGamepads, log, mapRows, movementResults, movementVoteThreshold, movementVotes, myId, playerCredits, players, pollGamepad, readBattleSession, readPlayerPos, readStickAxes, receiveMovementVote, reconnectTimers, recordMovementVote, refreshGamepadPicker, relayBattleEnvelope, renderDebugRoutes, routeLength, rtcExpectedPeerIds, rtcReady, sanitizeMapName, schedulePeerReconnect, seenBattleMessages, selectInventorySlot, sendBattleEnvelope, sessionId, setStatus, showInventory, smoothRoute, started, tileKey, uniquePeerIds, updateDebugOverlay, updateSelfMovement, updateSinglePlayer, validateRemoteMovement, validatedMoveMessages, webrtcReadyPeers, worldToTile });
 Object.defineProperty(window, "TILE_SIZE", { get: () => TILE_SIZE, set: (value) => { TILE_SIZE = value; }, configurable: true });
 Object.defineProperty(window, "mapWidth", { get: () => mapWidth, set: (value) => { mapWidth = value; }, configurable: true });
 Object.defineProperty(window, "mapHeight", { get: () => mapHeight, set: (value) => { mapHeight = value; }, configurable: true });
 Object.defineProperty(window, "selfState", { get: () => selfState, set: (value) => { selfState = value; }, configurable: true });
+// Set from the URL in init(); a plain snapshot would keep reporting air.map.
+Object.defineProperty(window, "battlefield", { get: () => battlefield, set: (value) => { battlefield = value; }, configurable: true });
+// Reassigned in init(); a snapshot on `window` would keep reporting zeros.
+Object.defineProperty(window, "battleRenderStats", { get: () => battleRenderStats, configurable: true });

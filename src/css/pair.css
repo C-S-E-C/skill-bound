@@ -139,6 +139,32 @@ select:hover {
     border-radius: 8px;
 }
 
+/* "Return to previous match": only shown when sessionStorage still has a match. */
+#return-match {
+    margin-top: 18px;
+    padding: 10px 30px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--ui-text, #d9e3f0);
+    background: transparent;
+    border: 1px solid rgba(147, 197, 253, 0.45);
+    border-radius: var(--ui-radius, 8px);
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+
+#return-match:hover {
+    color: #fff;
+    background: rgba(59, 130, 246, 0.14);
+    border-color: var(--primary-neon, #00f2ff);
+    box-shadow: 0 0 15px rgba(0, 242, 255, 0.15);
+}
+
+#return-match[hidden] {
+    display: none;
+}
+
 /* Screen 2: Connected Players */
 #screen2 {
     width: 100%;

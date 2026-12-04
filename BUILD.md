@@ -10,7 +10,7 @@ page that matches its filename.
 
 | Command | What it does |
 | --- | --- |
-| `npm install` | Install Vite (the only dependency) |
+| `npm install` | Install Vite, PixiJS and Rapier (`@dimforge/rapier2d-compat`) |
 | `npm run dev` | Vite dev server on <http://localhost:5173> |
 | `npm run build` | Build into `dist/` and generate `dist/flist.json` |
 | `npm run flist` | Only regenerate the manifest from an existing `dist/` |

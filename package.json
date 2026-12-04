@@ -13,5 +13,9 @@
   "devDependencies": {
     "lightningcss": "^1.33.0",
     "vite": "^7.1.0"
+  },
+  "dependencies": {
+    "@dimforge/rapier2d-compat": "^0.21.0",
+    "pixi.js": "^8.23.0"
   }
 }
