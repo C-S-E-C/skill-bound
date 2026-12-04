@@ -26,6 +26,7 @@
     let hooksStarted = false;
     let netHooked = false;
     let webrtcHooked = false;
+    let audioTimer = null;
     let connectivityTimer = null;
     const netFilters = {
         packet: "all",
@@ -699,6 +700,12 @@
         title: "WebRTC",
         icon: WEBRTC_ICON,
     });
+    const audioTab = createTab({
+        id: "audio",
+        title: "Audio",
+        icon: STATUS_ICON,
+    });
+
     const connectivityTab = createTab({
         id: "connectivity",
         title: "Connectivity",
@@ -820,6 +827,24 @@
 
             if (window.net && window.rtc) clearInterval(hookTimer);
         }, 300);
+
+        // The audio element lives in the top document; the iframe only has a
+        // client. Poll it so the panel reflects what is actually playing.
+        let lastAudioState = "";
+        audioTimer = setInterval(() => {
+            const audio = window.audioHandler;
+            if (!audio || typeof audio.status !== "function") return;
+            let state;
+            try {
+                state = audio.status();
+            } catch (error) {
+                return;
+            }
+            const line = JSON.stringify(state);
+            if (line === lastAudioState) return;
+            lastAudioState = line;
+            appendTimed(audioTab, "info", "audio", state);
+        }, 2000);
 
         connectivityTimer = setInterval(updateConnectivityPanel, 1000);
         updateConnectivityPanel();

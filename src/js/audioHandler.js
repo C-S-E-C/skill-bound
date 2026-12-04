@@ -31,6 +31,11 @@
             };
         }
 
+        /** Snapshot for the debug console (shell.js Audio tab). */
+        status() {
+            return { role: "owner", ...this.state() };
+        }
+
         broadcast() {
             const state = this.state();
             this.ports.forEach((port) => port.postMessage(state));
@@ -101,6 +106,11 @@
             };
             this.port.start();
             window.parent.postMessage({ type: "audio-connect" }, "*", [channel.port2]);
+        }
+
+        /** Snapshot for the debug console (shell.js Audio tab). */
+        status() {
+            return { role: "client", ...this.state };
         }
 
         send(type, data = {}) { this.port.postMessage({ type, ...data }); }

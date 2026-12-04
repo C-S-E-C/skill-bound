@@ -674,7 +674,36 @@ class PairingHandlerClass {
         this.renderTeams(pairEls);
     }
 
+    /**
+     * Pull the server's room roster into `this.players`.
+     *
+     * `this.players` was only ever filled by the pairing packets, so a member that
+     * joined without completing that handshake was invisible to every consumer:
+     * the list, the team screen and the start votes. The roster is authoritative.
+     */
+    syncRosterFromServer() {
+        const known = new Set(this.players.map((player) => Number(player.peerId)));
+        const localId = Number(this.localPeerId());
+
+        if (localId && !known.has(localId)) {
+            this.players.push({ ...this.selfPlayer() });
+            known.add(localId);
+        }
+
+        net.listPeers().forEach((peer) => {
+            const peerId = Number(peer.peerId);
+            if (!peerId || known.has(peerId)) return;
+            this.players.push(
+                normalizePlayer({ peerId, name: peer.name, team: peer.team }),
+            );
+            known.add(peerId);
+        });
+
+        return this.players;
+    }
+
     async renderPlayers() {
+        this.syncRosterFromServer();
         const pairEls = await this.getPairEls();
         // A member is "ready" once its DataChannel is open; until then the row is
         // dimmed so it is obvious the connection is still being negotiated.
@@ -740,14 +769,8 @@ class PairingHandlerClass {
 
         const startVotesRequired = this.requiredStartVotes();
         const localVoted = this.startVotes.includes(localPeerId);
-        // The room roster is authoritative: the pairing arrays can lag behind the
-        // server, and a count of 1 keeps START disabled forever.
-        const rosterCount = net.listPeers().length + 1;
-        const roomPlayerCount = Math.max(
-            this.players.length,
-            this.peerList.length,
-            rosterCount,
-        );
+        this.syncRosterFromServer();
+        const roomPlayerCount = Math.max(this.players.length, this.peerList.length);
         pairEls.screen3.statusText.innerText =
             `Players ${roomPlayerCount}/${this.maxPlayers()} ` +
             `Start ${this.startVotes.length}/${startVotesRequired}`;
