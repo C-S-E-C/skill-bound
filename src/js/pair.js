@@ -395,7 +395,7 @@ class PairingHandlerClass {
         // Join the host's room through the server. Calling connectET() first
         // would create a *new* room for the guest and the two would never meet.
         await this.setStatus("Connecting to the room server...");
-        await net.join(String(rawCode).trim().toUpperCase());
+        await net.join(String(rawCode).trim().toUpperCase(), { name: displayName() });
         await this.connectET();
 
         this.mode = pairEls.screen1.mode;
@@ -694,8 +694,10 @@ class PairingHandlerClass {
             if (!peerId) return;
             if (!roster.has(peerId)) roster.set(peerId, { peerId, name: peer.name || "Player" });
         });
-        if (localId && !roster.has(localId)) {
-            roster.set(localId, { peerId: localId, name: "You" });
+        // The local row shows the player's own name; the tag on the right already
+        // says "you", so the label does not need to repeat it.
+        if (localId) {
+            roster.set(localId, { peerId: localId, name: displayName() });
         }
 
         pairEls.screen2.PlayerList.innerHTML = "";

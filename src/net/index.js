@@ -566,13 +566,16 @@ export const net = {
    * drop the guest into a room of their own, which looks exactly like "connected
    * but no peers".
    */
-  async join(code, { retryDelays = [1500, 2500, 3500] } = {}) {
-    const payload = { code: String(code).trim().toUpperCase() };
+  async join(code, { name, retryDelays = [1500, 2500, 3500] } = {}) {
+    // Without a name the server can only list this member as "Player".
+    const payload = { code: String(code).trim().toUpperCase(), name };
     let attempt = 0;
 
     for (;;) {
       try {
+        trace("join.start", { code: payload.code, name: payload.name, nameType: typeof payload.name });
         const result = await request("/join", { method: "POST", body: payload });
+        trace("join.result", { peerId: result.you?.peerId, name: result.you?.name });
         rememberToken(result.token);
         state.localPeerId = Number(result.you?.peerId ?? 0);
         applyRoom({ room: result.room, peers: result.peers || [] });
