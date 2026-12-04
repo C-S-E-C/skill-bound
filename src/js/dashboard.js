@@ -13,7 +13,7 @@ if (localStorage.getItem("userid") == null) {
 // Initialize music through the shell audio channel.
 const audio = window.audioHandler;
 if (localStorage.getItem("musicEnabled") !== "false") {
-    audio?.play(sessionStorage.getItem("bgmtime") || 0);
+    audio?.play();
 }
 
 // Update UI with user stats
@@ -40,9 +40,6 @@ setInterval(() => {
     updateEconomy();
 }, 1000);
 
-window.addEventListener("audio-state", (event) => {
-    sessionStorage.setItem("bgmtime", event.detail.currentTime);
-});
 
 // Button event handlers
 document.getElementById("map").addEventListener("click", function () {

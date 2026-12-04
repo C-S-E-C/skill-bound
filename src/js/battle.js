@@ -348,13 +348,8 @@ async function connectBattleWebRTC() {
     const localPeerId = Number(net.status().localPeerId);
 
     if (!net.status().connected) {
-        await net.connect(
-            location.protocol === "https:" ? "wss" : "ws",
-            localStorage.getItem("etserver") || "cn-sh-0.s.syntropica.top",
-            location.protocol === "https:" ? 11012 : 11011,
-            "skillbound",
-            "",
-        ).catch((error) => {
+        // The Worker decides the address; no connection parameters any more.
+        await net.connect().catch((error) => {
             if (!/already connected/i.test(error.message)) throw error;
         });
     }
@@ -496,13 +491,7 @@ function schedulePeerReconnect(peerId) {
 
 async function ensureNetConnected() {
     if (net.status().connected) return;
-    await net.connect(
-        location.protocol === "https:" ? "wss" : "ws",
-        localStorage.getItem("etserver") || "cn-sh-0.s.syntropica.top",
-        location.protocol === "https:" ? 11012 : 11011,
-        "skillbound",
-        "",
-    ).catch((error) => {
+    await net.connect().catch((error) => {
         if (!/already connected/i.test(error.message)) throw error;
     });
 }

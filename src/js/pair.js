@@ -4,7 +4,7 @@
 
 const audio = window.audioHandler;
 if (localStorage.getItem("musicEnabled") !== "false") {
-    audio?.play(sessionStorage.getItem("bgmtime") || 0);
+    audio?.play();
 }
 
 const PAIR_PROTOCOL = "skillbound.pairing.v2";
@@ -34,6 +34,16 @@ fetch("/maps/index.json")
         });
     })
     .catch((error) => console.error("Failed to load maps:", error));
+
+/** The display name other players see. */
+function displayName() {
+    return (
+        localStorage.getItem("username") ||
+        localStorage.getItem("userid") ||
+        sessionStorage.getItem("username") ||
+        "Player"
+    );
+}
 
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -344,7 +354,7 @@ class PairingHandlerClass {
             mode: `${players}vs${players}`,
             teamMode: pairEls.screen1.teamMode,
             battlefield: pairEls.screen1.battlefield,
-            name: localStorage.getItem("username") || "Player",
+            name: displayName(),
         });
     }
 
@@ -352,6 +362,10 @@ class PairingHandlerClass {
         await this.startPairing(true);
         await this.setStatus("Connecting to the room server...");
         await this.ensureRoom();
+        // startPairing() ran while still disconnected, so finishConnection() never
+        // installed the event subscriptions. Do it now that the socket is live.
+        await this.connectET();
+        await this.renderPlayers();
         // The room code comes from the server now — it is the only code another
         // player can actually join with.
         const roomCode = net.status().room?.code;
@@ -902,9 +916,8 @@ document.addEventListener("DOMContentLoaded", function () {
     // click never looks ignored during the 2-3s /findperson round trip.
     function startButton(button, label, task) {
         if (!button) return;
-        const original = button.textContent || button.innerText;
         button.dataset.busy = "1";
-        button.textContent = label;
+        button.dataset.busyLabel = label;
         button.disabled = true;
         button.setAttribute("aria-busy", "true");
 
@@ -913,9 +926,9 @@ document.addEventListener("DOMContentLoaded", function () {
             .catch(reportPairingError)
             .finally(() => {
                 delete button.dataset.busy;
+                delete button.dataset.busyLabel;
                 button.removeAttribute("aria-busy");
                 button.disabled = false;
-                button.textContent = original;
             });
     }
 
@@ -946,9 +959,6 @@ pairingHandler.connectET().catch((error) => {
     console.error("Failed to connect to the room server:", error);
 });
 
-window.addEventListener("audio-state", (event) => {
-    sessionStorage.setItem("bgmtime", event.detail.currentTime);
-});
 
 // Expose the top-level bindings so the other classic-era modules, which
 // read each other by bare name, keep resolving through the global object.

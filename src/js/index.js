@@ -29,7 +29,7 @@ const loadedElements = document.getElementsByClassName("loaded");
 
 function playMusic() {
     if (audio && localStorage.getItem("musicEnabled") !== "false") {
-        audio.play(sessionStorage.getItem("bgmtime") || 0);
+        audio?.play();
     }
 }
 
@@ -81,19 +81,6 @@ window.addEventListener("keydown", function (event) {
     revealTitle();
 });
 
-window.addEventListener("audio-state", (event) => {
-    sessionStorage.setItem("bgmtime", event.detail.currentTime);
-});
-
-// Load WebSocket server configuration
-fetch("/dynamic.json")
-    .then((response) => response.json())
-    .then((data) => {
-        sessionStorage.setItem("ETServer", data.ETSever);
-    })
-    .catch((error) =>
-        console.error("Failed to load dynamic configuration:", error),
-    );
 
 // Expose the top-level bindings so the other classic-era modules, which
 // read each other by bare name, keep resolving through the global object.
