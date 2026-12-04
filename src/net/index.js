@@ -274,6 +274,9 @@ async function openSocket() {
   // session flaps.
   const previous = socket;
   if (previous && previous.readyState <= WebSocket.OPEN) {
+    // Deliberate replacement: the close handler must not treat this 1000 as
+    // "session gone" and wipe the token we just received from /findperson.
+    resetting = true;
     previous.close(1000, "replaced");
     await awaitSocketClose(previous);
   }
@@ -285,6 +288,10 @@ async function openSocket() {
     if (token) url.searchParams.set("token", token);
 
     const ws = new WebSocket(url);
+    // Remember which token this socket was opened with: when /findperson
+    // rotates the session, the server closes the *old* socket with 1000 and
+    // that close must not wipe the token we just received.
+    ws.sessionToken = token;
     socket = ws;
 
     ws.addEventListener("open", () => {
@@ -329,6 +336,9 @@ async function openSocket() {
       }
 
       if (event.code === 1000 || event.code === 1001) {
+        // A stale socket (opened with an older token) closing after the session
+        // was rotated must not clear the newer token.
+        if (ws.sessionToken && ws.sessionToken !== token) return;
         // Deliberate close: this token must not be reused.
         token = null;
         sessionStorage.removeItem(TOKEN_KEY);
@@ -515,7 +525,7 @@ export const net = {
    * calls in quick succession put the same player in the room twice and the first
    * one becomes a ghost nobody can dial.
    */
-  async findPerson({ mode, capacity } = {}) {
+  async findPerson({ mode, capacity, create } = {}) {
     if (findPromise) return findPromise;
 
     findPromise = (async () => {
@@ -526,10 +536,25 @@ export const net = {
       trace("findperson.start", { hasToken: Boolean(token), mode });
 
       const startedAt = Date.now();
-      const result = await request("/findperson", {
-        method: "POST",
-        body: { mode, capacity },
-      });
+      let result;
+      try {
+        result = await request("/findperson", {
+          method: "POST",
+          body: { mode, capacity, create },
+        });
+      } catch (error) {
+        const tokenExpired =
+          error.code === "unauthorized" || error.code === "http_401";
+        if (!tokenExpired) throw error;
+        // A remembered token can be stale (old room released, server rotated).
+        // Drop it and retry anonymously instead of failing NEW ROOM / matching.
+        token = null;
+        sessionStorage.removeItem(TOKEN_KEY);
+        result = await request("/findperson", {
+          method: "POST",
+          body: { mode, capacity, create },
+        });
+      }
       trace("findperson.result", {
         durationMs: Date.now() - startedAt,
         peerId: result.you?.peerId,

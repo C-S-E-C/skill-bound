@@ -418,14 +418,22 @@ class PairingHandlerClass {
     }
 
     /** Create the room on demand; this is the only path that calls /findperson. */
-    async ensureRoom() {
+    async ensureRoom({ create = false } = {}) {
         if (net.status().connected && net.status().room) return;
         const pairEls = await this.getPairEls();
         // The select stores 1..4 but the API wants "1vs1".."4vs4".
         const players = Number(pairEls.screen1.mode) || 2;
         // The room server only pairs: map/team mode/name are sent to the peers
         // over the pairing packets once the DataChannel is open.
-        await net.findPerson({ mode: `${players}vs${players}` });
+        await net.findPerson({ mode: `${players}vs${players}`, create });
+        if (create && !net.status().host) {
+            // `create` is not part of the server contract yet: /findperson
+            // matched us into someone else's room instead of creating one.
+            console.warn(
+                "[pair] create=true was ignored; joined an existing room. " +
+                "The room server needs create-only support for NEW ROOM.",
+            );
+        }
     }
 
     /**
@@ -446,7 +454,9 @@ class PairingHandlerClass {
     async privatePair() {
         await this.startPairing(true);
         await this.setStatus("Connecting to the room server...");
-        await this.ensureRoom();
+        // NEW ROOM must be *our* room: ask the server to create one instead of
+        // matching us into an existing room of the same mode.
+        await this.ensureRoom({ create: true });
         this.refreshHostInfo();
         // startPairing() ran while still disconnected, so finishConnection() never
         // installed the event subscriptions. Do it now that the socket is live.
@@ -941,6 +951,9 @@ class PairingHandlerClass {
 
     renderTeams(pairEls) {
         const localPeerId = this.localPeerId();
+        // Merge/dedupe the roster *before* drawing the slots: a stale record
+        // used to render the same player twice (same peer, "two of me").
+        this.syncRosterFromServer();
         const teamA = this.players.filter((player) => player.team === "A");
         const teamB = this.players.filter((player) => player.team === "B");
 
@@ -954,7 +967,6 @@ class PairingHandlerClass {
 
         const startVotesRequired = this.requiredStartVotes();
         const localVoted = this.startVotes.includes(localPeerId);
-        this.syncRosterFromServer();
         const roomPlayerCount = Math.max(this.players.length, this.peerList.length);
         pairEls.screen3.statusText.innerText =
             `Map ${this.battlefield || "-"} | ` +

@@ -73,7 +73,8 @@ Worker 既不需要知道也不应该保存。
 ```json
 {
   "mode": "2vs2",
-  "capacity": 4
+  "capacity": 4,
+  "create": true
 }
 ```
 
@@ -81,6 +82,10 @@ Worker 既不需要知道也不应该保存。
 | --- | --- | --- |
 | `mode` | 是 | `1vs1` / `2vs2` / `3vs3` / `4vs4` |
 | `capacity` | 否 | 默认由 `mode` 推导（2/4/6/8） |
+| `create` | 否 | 严格布尔 `true`：跳过匹配，直接新建**私有**房间。房间不会出现在其它 `/findperson` 的匹配候选里，只能用 `/join {code}` 加入。缺省/`false` 时行为不变 |
+
+`create: true` 若带着仍有效的旧 token：服务端先 leave 旧房间、释放旧 code，
+再用同一 token 建新房间，旧 socket 会收到 `1000 "left"`，客户端不要因此重连旧会话。
 
 旧客户端还会带 `teamMode` / `battlefield` / `name`：请忽略这些字段（不要报错），
 新客户端已经不再发送。
@@ -90,12 +95,14 @@ Worker 既不需要知道也不应该保存。
 ```json
 {
   "token": "eyJ...",
-  "you": { "peerId": 305419896, "verifyCode": 42, "team": "A" },
+  "host": true,
+  "you": { "peerId": 305419896, "verifyCode": 42, "team": "A", "host": true },
   "room": {
     "id": "k3n8x2qp4z",
     "code": "0x123456780A2A",
     "mode": "2vs2",
     "capacity": 4,
+    "private": true,
     "createdAt": 1764700000000
   },
   "peers": [

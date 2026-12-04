@@ -97,7 +97,6 @@ const dom = {
     scene: null,
     startGame: null,
     countdown: null,
-    eventLog: null,
     selfName: null,
     inventory: null,
     inventoryPageButton: null,
@@ -193,7 +192,6 @@ function cacheDom() {
     dom.scene = document.getElementById("scene");
     dom.startGame = document.getElementById("start-game");
     dom.countdown = document.getElementById("countdown");
-    dom.eventLog = document.getElementById("event-log");
     dom.selfName = document.getElementById("self-name");
     dom.inventory = document.getElementById("inventory");
     dom.inventoryPageButton = document.getElementById("inventory-page-button");
@@ -1283,10 +1281,15 @@ function setStatus(text) {
 }
 
 function log(text) {
-    const line = document.createElement("div");
-    line.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
-    dom.eventLog.appendChild(line);
-    dom.eventLog.scrollTop = dom.eventLog.scrollHeight;
+    const message = `[${new Date().toLocaleTimeString()}] ${text}`;
+    // Battle logs live in the ` shell panel (default tab) instead of a strip
+    // at the bottom of the battle screen.
+    const shell = window.shell;
+    if (shell && typeof shell.write === "function") {
+        shell.write("info", "default", [message]);
+        return;
+    }
+    console.info("[battle]", message);
 }
 
 function clamp(value, min, max) {

@@ -26,7 +26,7 @@ body {
     width: 100%;
     height: 100%;
     display: grid;
-    grid-template-rows: auto 1fr auto auto;
+    grid-template-rows: auto 1fr auto;
 }
 
 #hud-top,
@@ -249,16 +249,6 @@ body {
 #start-game:disabled {
     opacity: 0.5;
     cursor: default;
-}
-
-#event-log {
-    min-height: 44px;
-    max-height: 96px;
-    overflow: auto;
-    padding: 8px 14px;
-    font-size: 12px;
-    background: rgba(0, 0, 0, 0.45);
-    border-top: 1px solid var(--line);
 }
 
 @media (max-width: 700px) {

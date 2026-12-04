@@ -22,6 +22,9 @@ const TEAM_COLORS = {
     B: 0xff5f95,
 };
 
+/** The local player: green and always above the other players. */
+const SELF_COLOR = 0x37f07d;
+
 const FALLBACK_TILE_COLORS = {
     A: 0x1d2b3e,
     G: 0x1f3a2b,
@@ -81,6 +84,8 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
     const gridLayer = new Graphics();
     const debugLayer = new Graphics();
     const playerLayer = new Container();
+    // Sort by zIndex so the local player can stay on top of everyone else.
+    playerLayer.sortableChildren = true;
     world.addChild(tileLayer, gridLayer, debugLayer, playerLayer);
     app.stage.addChild(world);
 
@@ -178,12 +183,16 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
         stats.terrainMs = performance.now() - startedAt;
     }
 
-    function createPlayerView(player) {
+    function createPlayerView(player, isSelf) {
         const root = new Container();
+        // Higher zIndex = drawn later = on top (the local player never hides
+        // under a remote one standing on the same spot).
+        root.zIndex = isSelf ? 1 : 0;
+        const color = isSelf ? SELF_COLOR : teamColor(player.team);
 
         const body = new Graphics()
             .circle(0, 0, PLAYER_RADIUS)
-            .fill(teamColor(player.team))
+            .fill(color)
             .stroke({ width: 2, color: 0xe9f5ff });
 
         const label = new Text({
@@ -204,7 +213,8 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
             root,
             body,
             label,
-            isSelf: false,
+            isSelf,
+            color,
             team: player.team,
             name: String(player.name || "PLAYER"),
             x: Number(player.x) || 0,
@@ -233,7 +243,7 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
 
             let view = playerViews.get(id);
             if (!view) {
-                view = createPlayerView(player);
+                view = createPlayerView(player, isSelf);
                 view.x = x;
                 view.y = y;
                 view.root.position.set(x, y);
@@ -241,6 +251,8 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
                 playerViews.set(id, view);
             }
             view.isSelf = isSelf;
+            const zIndex = isSelf ? 1 : 0;
+            if (view.root.zIndex !== zIndex) view.root.zIndex = zIndex;
 
             view.targetX = x;
             view.targetY = y;
@@ -250,13 +262,15 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
                 view.name = name;
                 view.label.text = name;
             }
-            const team = player.team === "B" ? "B" : "A";
-            if (view.team !== team) {
-                view.team = team;
+            // The local player is green (the old "you" colour); everyone else
+            // uses their team colour.
+            const color = isSelf ? SELF_COLOR : teamColor(player.team);
+            if (view.color !== color) {
+                view.color = color;
                 view.body
                     .clear()
                     .circle(0, 0, PLAYER_RADIUS)
-                    .fill(teamColor(team))
+                    .fill(color)
                     .stroke({ width: 2, color: 0xe9f5ff });
             }
         });
