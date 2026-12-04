@@ -704,6 +704,18 @@
         id: "audio",
         title: "Audio",
         icon: STATUS_ICON,
+        innerHTML:
+            '<div class="audio-panel">' +
+            '<div id="audio-track" class="audio-line">No audio source</div>' +
+            '<div class="audio-controls">' +
+            '<button id="audio-toggle" type="button">Pause</button>' +
+            '<button id="audio-stop" type="button">Stop</button>' +
+            '<label class="audio-vol">VOL ' +
+            '<input id="audio-volume" type="range" min="0" max="100" step="1" value="100">' +
+            "</label>" +
+            "</div>" +
+            '<div id="audio-clock" class="audio-line"></div>' +
+            "</div>",
     });
 
     const connectivityTab = createTab({
@@ -830,21 +842,54 @@
 
         // The audio element lives in the top document; the iframe only has a
         // client. Poll it so the panel reflects what is actually playing.
-        let lastAudioState = "";
+        // Live read-out plus controls, instead of a log: the audio owner lives in
+        // the top document, so this is the only place its state is visible.
+        let audioWired = false;
         audioTimer = setInterval(() => {
             const audio = window.audioHandler;
-            if (!audio || typeof audio.status !== "function") return;
-            let state;
-            try {
-                state = audio.status();
-            } catch (error) {
-                return;
+            const status = typeof audio?.status === "function" ? audio.status() : null;
+            if (!status) return;
+
+            const track = audioTab.querySelector?.("#audio-track") || document.getElementById("audio-track");
+            const clock = document.getElementById("audio-clock");
+            const toggle = document.getElementById("audio-toggle");
+            const stop = document.getElementById("audio-stop");
+            const volume = document.getElementById("audio-volume");
+            if (!track || !clock) return;
+
+            const playing = Boolean(status.playing);
+            track.textContent = (status.src || "No audio source") + (status.muted ? "  (muted)" : "");
+            clock.textContent =
+                status.currentTime.toFixed(1) +
+                " / " +
+                (status.duration ? status.duration.toFixed(1) : "?") +
+                " s   " +
+                (playing ? "PLAYING" : "PAUSED") +
+                "   role=" + status.role;
+            if (toggle) toggle.textContent = playing ? "Pause" : "Play";
+            if (volume && document.activeElement !== volume) {
+                volume.value = String(Math.round((status.volume ?? 1) * 100));
             }
-            const line = JSON.stringify(state);
-            if (line === lastAudioState) return;
-            lastAudioState = line;
-            appendTimed(audioTab, "info", "audio", state);
-        }, 2000);
+
+            if (audioWired) return;
+            audioWired = true;
+            toggle?.addEventListener("click", () => {
+                const owner = window.audioHandler;
+                if (owner.status().playing) owner.pause();
+                else owner.play();
+            });
+            stop?.addEventListener("click", () => {
+                const owner = window.audioHandler;
+                owner.pause?.();
+                owner.seek?.(0);
+            });
+            volume?.addEventListener("input", () => {
+                const owner = window.audioHandler;
+                const value = Number(volume.value) / 100;
+                if (typeof owner.setVolume === "function") owner.setVolume(value);
+                else owner.send?.("audio-volume", { volume: value });
+            });
+        }, 500);
 
         connectivityTimer = setInterval(updateConnectivityPanel, 1000);
         updateConnectivityPanel();

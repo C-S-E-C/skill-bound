@@ -682,11 +682,25 @@ class PairingHandlerClass {
      * the list, the team screen and the start votes. The roster is authoritative.
      */
     syncRosterFromServer() {
-        const known = new Set(this.players.map((player) => Number(player.peerId)));
         const localId = Number(this.localPeerId());
 
+        // Collapse duplicates first: the local player was pushed before the
+        // connection existed (no peerId) and would be pushed again once known,
+        // which is how a 2-player room reported 3/2.
+        const byPeer = new Map();
+        this.players.forEach((player) => {
+            const peerId = Number(player.peerId);
+            if (peerId) {
+                byPeer.set(peerId, { ...player, peerId });
+            } else if (localId) {
+                byPeer.set(localId, { ...player, peerId: localId });
+            }
+        });
+        this.players = Array.from(byPeer.values());
+
+        const known = new Set(this.players.map((player) => Number(player.peerId)));
         if (localId && !known.has(localId)) {
-            this.players.push({ ...this.selfPlayer() });
+            this.players.push({ ...this.selfPlayer(), peerId: localId });
             known.add(localId);
         }
 
