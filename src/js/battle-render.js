@@ -264,4 +264,4 @@ function updateCamera() {
 
 // Expose the top-level bindings so the other classic-era modules, which
 // read each other by bare name, keep resolving through the global object.
-Object.assign(window, { battleRenderStats, clearProjectileCanvas, configureWorldCanvas, drawProjectile, loadImage, measureRender, renderEffects, renderMap, renderPlayers, renderProjectiles, tileImage, updateCamera, updateRenderCanvasSize });
+Object.assign(window, { battleRenderStats, clearProjectileCanvas, configureWorldCanvas, drawProjectile, loadImage, loadMap, measureRender, renderEffects, renderMap, renderPlayers, renderProjectiles, tileImage, updateCamera, updateRenderCanvasSize });
