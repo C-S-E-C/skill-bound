@@ -666,8 +666,26 @@ class PairingHandlerClass {
         // dimmed so it is obvious the connection is still being negotiated.
         const openPeerIds = new Set((window.rtc?.status().openPeerIds || []).map(Number));
         const localId = Number(this.localPeerId());
-        pairEls.screen2.PlayerList.innerHTML = "";
+
+        // Union of what the pairing packets know and what the server reports:
+        // either can arrive first, and the roster is authoritative for "is in
+        // this room".
+        const roster = new Map();
         this.players.forEach((player) => {
+            const peerId = Number(player.peerId);
+            if (peerId) roster.set(peerId, { peerId, name: player.name || "Player" });
+        });
+        net.listPeers().forEach((peer) => {
+            const peerId = Number(peer.peerId);
+            if (!peerId) return;
+            if (!roster.has(peerId)) roster.set(peerId, { peerId, name: peer.name || "Player" });
+        });
+        if (localId && !roster.has(localId)) {
+            roster.set(localId, { peerId: localId, name: "You" });
+        }
+
+        pairEls.screen2.PlayerList.innerHTML = "";
+        Array.from(roster.values()).forEach((player) => {
             const peerId = Number(player.peerId);
             const connected = peerId === localId || openPeerIds.has(peerId);
 
@@ -880,18 +898,43 @@ document.addEventListener("DOMContentLoaded", function () {
         pairingHandler.setStatus(error?.message || "Pairing failed.");
     }
 
+    // Synchronous feedback: the label flips before any network work starts, so the
+    // click never looks ignored during the 2-3s /findperson round trip.
+    function startButton(button, label, task) {
+        if (!button) return;
+        const original = button.textContent || button.innerText;
+        button.dataset.busy = "1";
+        button.textContent = label;
+        button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+
+        Promise.resolve()
+            .then(task)
+            .catch(reportPairingError)
+            .finally(() => {
+                delete button.dataset.busy;
+                button.removeAttribute("aria-busy");
+                button.disabled = false;
+                button.textContent = original;
+            });
+    }
+
     startFightBtn?.addEventListener("click", () =>
-        pairingHandler.publicPair().catch(reportPairingError),
+        startButton(startFightBtn, "Connecting...", () => pairingHandler.publicPair()),
     );
     newRoomBtn?.addEventListener("click", () =>
-        pairingHandler.privatePair().catch(reportPairingError),
+        startButton(newRoomBtn, "Connecting...", () => pairingHandler.privatePair()),
     );
     joinRoomBtn?.addEventListener("click", () =>
-        pairingHandler.joinPrivateRoom(roomCodeInput.value).catch(reportPairingError),
+        startButton(joinRoomBtn, "Connecting...", () =>
+            pairingHandler.joinPrivateRoom(roomCodeInput.value),
+        ),
     );
     roomCodeInput?.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
-            pairingHandler.joinPrivateRoom(roomCodeInput.value).catch(reportPairingError);
+            startButton(joinRoomBtn, "Connecting...", () =>
+                pairingHandler.joinPrivateRoom(roomCodeInput.value),
+            );
         }
     });
     startBattleBtn?.addEventListener("click", () =>
