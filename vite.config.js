@@ -54,7 +54,6 @@ const htmlEntries = {
   lang: "lang.html",
   login: "login.html",
   pair: "pair.html",
-  return: "return.html",
   settings: "settings.html",
   signup: "signup.html",
 };
