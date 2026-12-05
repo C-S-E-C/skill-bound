@@ -106,6 +106,6 @@ export async function generateManifest({ distDir, list }) {
 
 export async function writeManifest(distDir, manifest) {
   const target = join(distDir, "flist.json");
-  await writeFile(target, JSON.stringify(manifest, null, 4) + "\n", "utf8");
+  await writeFile(target, JSON.stringify(manifest) + "\n", "utf8");
   return target;
 }
