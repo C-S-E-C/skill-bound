@@ -11,12 +11,18 @@ function isDocumentRequest(request) {
 self.addEventListener("fetch", (event) => {
     if (event.request.method !== "GET") return;
     const request = event.request;
+    const sameOrigin = new URL(request.url).origin === self.location.origin;
+
+    // Cross-origin assets (analytics, CDN, web fonts) are not ours to cache.
+    // Leaving them to the browser means a blocked or offline request fails in
+    // the page instead of rejecting this handler (that surfaced as
+    // "FetchEvent ... resulted in a network error response").
+    if (!sameOrigin) return;
+
     if (request.cache === "no-store") {
-        event.respondWith(fetch(request));
+        event.respondWith(fetch(request).catch(() => Response.error()));
         return;
     }
-
-    const sameOrigin = new URL(request.url).origin === self.location.origin;
 
     // Documents are network-first, the rest stays cache-first.
     //
@@ -25,7 +31,7 @@ self.addEventListener("fetch", (event) => {
     // therefore keeps an old loader alive after a deploy: it refreshes the
     // files, then still navigates to the URLs *it* was built with (for example
     // /app_files/index.html). The cached copy is only for offline use.
-    if (sameOrigin && isDocumentRequest(request)) {
+    if (isDocumentRequest(request)) {
         event.respondWith(
             fetch(request).catch(() =>
                 caches.match(request).then((cached) => cached || Response.error())
@@ -36,11 +42,11 @@ self.addEventListener("fetch", (event) => {
 
     event.respondWith(
         caches.match(request).then((cached) => cached || fetch(request).then((response) => {
-            if (response.ok && sameOrigin) {
+            if (response.ok) {
                 const copy = response.clone();
                 caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
             }
             return response;
-        }))
+        }).catch(() => Response.error()))
     );
 });
