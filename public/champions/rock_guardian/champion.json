@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "rock_guardian",
+  "element": "rock",
+  "name_zh": "磐石盾卫",
+  "name_en": "Crag Guardian",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "bearing_arch": {
+      "blend": "normal"
+    },
+    "weight_tile": {
+      "blend": "normal"
+    },
+    "salvage_block": {
+      "blend": "normal"
+    },
+    "hinge_ramp": {
+      "blend": "normal"
+    },
+    "shard_schedule": {
+      "blend": "normal"
+    },
+    "mass_anchor": {
+      "blend": "normal"
+    },
+    "continental_joint": {
+      "blend": "normal"
+    }
+  }
+}

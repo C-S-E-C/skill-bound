@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "water_warden",
+  "element": "water",
+  "name_zh": "潮盾术士",
+  "name_en": "Tide Warden",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  }
+}

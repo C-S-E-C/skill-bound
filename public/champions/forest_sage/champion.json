@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "forest_sage",
+  "element": "forest",
+  "name_zh": "森芽杖灵",
+  "name_en": "Grove Sage",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "nursery_node": {
+      "blend": "normal"
+    },
+    "grafting_tape": {
+      "blend": "normal"
+    },
+    "thorn_clasp": {
+      "blend": "normal"
+    },
+    "canopy_ration": {
+      "blend": "normal"
+    },
+    "orchard_succession": {
+      "blend": "normal"
+    }
+  }
+}

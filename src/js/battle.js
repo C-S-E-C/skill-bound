@@ -469,7 +469,9 @@ async function connectBattleWebRTC() {
     rtc.on("latency", (stats) => {
         const playerId = peerToPlayer.get(Number(stats.peerId));
         if (!playerId) return;
-        playerLatency.set(playerId, Math.max(0, Number(stats.latencyMs) || 0));
+        // Keep the whole snapshot: the HUD needs `stale` (peer never answered a
+        // probe, usually an older build) as much as the millisecond figure.
+        playerLatency.set(playerId, stats);
         renderPlayers();
     });
     rtc.on("close", (peer) => {
@@ -1417,8 +1419,10 @@ function renderPlayers() {
     // record; injecting it here keeps the numbers on screen across snapshots.
     if (playerLatency.size) {
         for (const [id, player] of players) {
-            const latency = playerLatency.get(id);
-            if (latency != null) player.latencyMs = latency;
+            const stats = playerLatency.get(id);
+            if (!stats) continue;
+            player.latencyMs = Math.max(0, Number(stats.latencyMs) || 0);
+            player.latencyStale = stats.stale === true;
         }
     }
     engine?.syncPlayers(players, String(myId));
@@ -1450,10 +1454,15 @@ function updateDebugOverlay() {
         : []
     ).map((link) => {
         const name = peerToPlayer.get(Number(link.peerId)) || `peer ${link.peerId}`;
+        const probes = `${link.received}/${link.sent} probes`;
+        if (link.stale) {
+            return `  ${name}: ? no PONG (${probes}) - peer may be an older build`;
+        }
         return `  ${name}: ${formatLatency(link.latencyMs)} one-way` +
             ` | rtt ${Math.round(link.rttMs)}ms` +
             ` | jitter ${link.jitterMs.toFixed(1)}ms` +
-            ` | loss ${link.lossPct}%`;
+            ` | loss ${link.lossPct}%` +
+            ` | ${probes}`;
     });
     dom.debugStatus.textContent = [
         "F3 DEBUG",

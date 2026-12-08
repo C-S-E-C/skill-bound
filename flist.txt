@@ -1,4 +1,4 @@
-v6.0
+v7.0-TEXTURE-BIG-UPDATE
 /
 /battle.html
 /dashboard.html
@@ -10,7 +10,9 @@ v6.0
 /pair.html
 /settings.html
 /signup.html
+/champions/index.json
 /data/skills.json
+/data/skill-catalog.json
 /images/block.webp
 /images/bushes.webp
 /images/ground.webp

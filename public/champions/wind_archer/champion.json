@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "wind_archer",
+  "element": "wind",
+  "name_zh": "风羽弓手",
+  "name_en": "Gale Archer",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  }
+}

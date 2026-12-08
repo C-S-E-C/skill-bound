@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "sand_wanderer",
+  "element": "sand",
+  "name_zh": "流砂旅者",
+  "name_en": "Dune Wanderer",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "buried_cache": {
+      "blend": "normal"
+    },
+    "sediment_layers": {
+      "blend": "normal"
+    },
+    "tumbler_trap": {
+      "blend": "normal"
+    },
+    "relic_survey": {
+      "blend": "normal"
+    },
+    "buried_city": {
+      "blend": "normal"
+    }
+  }
+}

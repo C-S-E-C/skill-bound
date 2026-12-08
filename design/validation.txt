@@ -1,0 +1,30 @@
+八技能版 · 发布校验
+校验依据为本版原创技能与调整后的八格技术规范。
+
+全阵容校验
+{"heroes":15,"walk":15,"idle":120,"icons":480,"fx":480,"walk_frames":480,"fx_frames":2880}
+0 error, 0 warning
+
+逐角色校验
+fire_swordsman   0 error, 0 warning
+ice_scepter   0 error, 0 warning
+lightning_hammer   0 error, 0 warning
+wind_archer   0 error, 0 warning
+water_warden   0 error, 0 warning
+shadow_twinblade   0 error, 0 warning
+beacon_dawnwing   0 error, 0 warning
+rock_guardian   0 error, 0 warning
+sand_wanderer   0 error, 0 warning
+forest_sage   0 error, 0 warning
+time_warden   0 error, 0 warning
+space_drifter   0 error, 0 warning
+soul_lantern   0 error, 0 warning
+poison_alchemist   0 error, 0 warning
+gold_maul   0 error, 0 warning
+
+离线交互与绑定
+relative (release file) passed: 480 walk crops, 480 skill/rank combinations, 5040 FX crop/transform/blend checks, 10 effect shapes, pause/resume, 3 backgrounds
+inline (release file) passed: 480 walk crops, 480 skill/rank combinations, 5040 FX crop/transform/blend checks, 10 effect shapes, pause/resume, 3 backgrounds
+
+120 个不同技能 ID，480 个不同按钮，480 张不同特效序列。正八边形边界及升级刻度校验通过。
+独立图鉴中 990 个图片绑定均与包内 PNG 逐字节一致。所有技能均含四级数值、范围和冷却，15 位角色均有基础生命和移速。

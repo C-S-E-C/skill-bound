@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "gold_maul",
+  "element": "gold",
+  "name_zh": "鎏金锤骑",
+  "name_en": "Gilded Maul",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "fixed_deposit": {
+      "blend": "normal"
+    },
+    "pawn_armor": {
+      "blend": "normal"
+    },
+    "toll_turnstile": {
+      "blend": "normal"
+    }
+  }
+}

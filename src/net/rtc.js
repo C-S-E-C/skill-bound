@@ -112,6 +112,8 @@ function relayPolicy() {
 }
 
 const LATENCY_INTERVAL_MS = 1000;
+/** After this many unanswered probes, say so once instead of staying silent. */
+const STALE_AFTER_PROBES = 5;
 /** EWMAs converge in a few samples instead of a few seconds. */
 const LATENCY_EWMA_ALPHA = 0.35;
 /** A rollover keeps the loss percentage about the last half minute. */
@@ -133,6 +135,7 @@ function createLatencyState() {
     lossPct: 0,
     lastRttMs: 0,
     lastAt: 0,
+    staleWarned: false,
     timer: null,
   };
 }
@@ -148,6 +151,11 @@ function latencySnapshot(state) {
     bestRttMs: state.bestRttMs,
     lossPct: state.lossPct,
     samples: state.samples,
+    sent: state.sent,
+    received: state.received,
+    // "I keep probing and this peer never answers": almost always a client
+    // still running the previous build, which drops frames it does not know.
+    stale: state.samples === 0 && state.sent >= STALE_AFTER_PROBES,
     lastAt: state.lastAt,
   };
 }
@@ -169,6 +177,14 @@ function probe(peerId) {
   // would blame the network for a local send failure.
   state.sent += 1;
   state.windowSent += 1;
+  if (!state.staleWarned && state.samples === 0 && state.sent >= STALE_AFTER_PROBES) {
+    state.staleWarned = true;
+    console.warn(
+      `[rtc] peer ${peerId} has not answered ${state.sent} latency probes; ` +
+      "it is probably still running an older build.",
+    );
+    emit("latency", latencySnapshot(state));
+  }
   return true;
 }
 
@@ -215,6 +231,7 @@ function receiveProbe(peerId, raw) {
   state.samples += 1;
   state.received += 1;
   state.windowReceived += 1;
+  state.staleWarned = false;
   state.rttMs = state.samples === 1
     ? rtt
     : state.rttMs + (rtt - state.rttMs) * LATENCY_EWMA_ALPHA;
@@ -368,7 +385,15 @@ function attachChannel(peerId, channel) {
     stopLatencyProbe(peerId);
     emit("close", { peerId });
   });
-  channel.addEventListener("error", () => emit("error", Object.assign(new Error("data channel error"), { peerId })));
+  channel.addEventListener("error", (event) => {
+    // RTCErrorEvent carries the actual reason; without it the log only shows a
+    // stack, because Firefox's Error.stack does not include the message.
+    const reason = event?.error?.message || event?.error?.name || "unknown";
+    emit("error", Object.assign(new Error(`data channel error: ${reason}`), {
+      peerId,
+      code: "channel_error",
+    }));
+  });
   channel.addEventListener("message", (event) => {
     handleChannelMessage(peerId, event.data);
   });
@@ -541,11 +566,15 @@ export const rtc = {
     return latencySnapshot(peers.get(Number(peerId))?.latency);
   },
 
-  /** peerId -> latency snapshot, for HUDs and the debug panel. */
+  /**
+   * peerId -> latency snapshot, for HUDs and the debug panel. Peers that were
+   * probed but never answered are included with `stale: true`, so a mixed
+   * deployment shows up as "?" instead of silently disappearing.
+   */
   latencies() {
     const out = [];
     for (const entry of peers.values()) {
-      if (!entry.latency?.samples) continue;
+      if (!entry.latency?.sent) continue;
       out.push(latencySnapshot(entry.latency));
     }
     return out;

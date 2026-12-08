@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "time_warden",
+  "element": "time",
+  "name_zh": "时轮守望者",
+  "name_en": "Hour Warden",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "interval_coupon": {
+      "blend": "normal"
+    }
+  }
+}

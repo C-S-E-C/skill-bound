@@ -40,7 +40,10 @@
     function formatValue(value) {
         if (typeof value === "string") return value;
         if (value instanceof Error) {
-            return value.stack || value.message;
+            // Firefox stacks do not include the message, so printing the stack
+            // alone turned every error into an anonymous "Ue/<@...:1:15188".
+            if (!value.stack) return value.message || String(value);
+            return value.message ? `${value.message}\n${value.stack}` : value.stack;
         }
         try {
             return JSON.stringify(value, null, 2);
@@ -1024,12 +1027,17 @@
             const active = open.length > 0;
             // Spread of the one-way estimates, so a single bad peer is visible
             // without opening the WebRTC tab.
-            const oneWay = (Array.isArray(status.latencies) ? status.latencies : [])
+            const latencies = Array.isArray(status.latencies) ? status.latencies : [];
+            const oneWay = latencies
+                .filter((item) => !item.stale)
                 .map((item) => Number(item.latencyMs) || 0)
                 .filter((ms) => ms > 0);
+            const unanswered = latencies.filter((item) => item.stale).length;
             const latencyText = oneWay.length
                 ? ` | one-way ${Math.round(Math.min(...oneWay))}-${Math.round(Math.max(...oneWay))}ms`
-                : "";
+                : unanswered
+                    ? ` | ${unanswered} peer(s) did not answer probes (old build?)`
+                    : "";
             setConnectivityCard(
                 "webrtc",
                 active ? "active" : "available",

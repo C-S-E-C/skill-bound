@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "shadow_twinblade",
+  "element": "shadow",
+  "name_zh": "影幕双刃",
+  "name_en": "Dusk Twinblade",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "borrow_pose": {
+      "blend": "normal"
+    },
+    "decoy_swap": {
+      "blend": "normal"
+    },
+    "last_double": {
+      "blend": "normal"
+    }
+  }
+}

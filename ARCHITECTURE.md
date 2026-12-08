@@ -190,7 +190,12 @@ one-way = rtt / 2              // 界面上显示的单向延迟
 这样做而不是"各发各的时间戳互减"，是因为两台设备的墙钟可能差几小时——只有一个时钟
 参与运算时，结果天然免疫时钟偏差。EWMA 平滑后连同抖动（RFC 3550 式）和丢包率一起
 通过 `latency` 事件抛出；`battle.js` 把它映射到玩家 id，画在角色名牌下方（F3 面板里
-还有 rtt / jitter / loss 明细），shell 面板的连接卡片也会显示一行。
+还有 rtt / jitter / loss 明细和 `收到/发出` 的探测计数），shell 面板的连接卡片也会显示一行。
+
+对端连续 5 次不回 `PONG` 时，快照会带上 `stale: true`：名牌显示灰色 `?`、F3 写明
+"peer may be an older build"、shell 卡片显示 "did not answer probes"，控制台只告警一次。
+这条是给**混合版本**准备的——旧客户端不认识 0x84 帧，会静默丢弃，没有这个标记时
+"没有延迟数字"看起来像功能坏了。
 
 ### 移动校验（反作弊设计）
 
@@ -285,5 +290,10 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 | `public/dynamic.json` | 运行时配置（汇率、服务器地址、缓存版本号）。 |
 | `public/maps/*.map` | 地图，纯文本按行字符：`A` 地面、`G` 草丛、`W` 水、`B` 阻挡。100 行 × 100 字符，行宽必须一致；作者附在末尾的署名行（`MAP BY ...`）按元数据忽略，不会变成第 101 行。 |
 | `public/maps/index.json` | 地图索引。 |
-| `public/data/skills.json` | 技能数据。 |
+| `public/data/skill-catalog.json` | **角色技能表（唯一来源）**：15 角色 × 8 技能，每个技能四级数值、冷却、范围、`shape`、`blend`、是否终极技，以及角色生命/移速。 |
+| `public/data/skills.json` | 旧版"15 元素 × 5 技能"设计表（来自 `玩法.md`），保留作设计参考，**不再是角色技能来源**。 |
+| `public/champions/` | 15 个角色素材包：`<id>/character/{walk.png,idle/*.png}`、`icons/` 32 张、`fx/` 32 张、`champion.json`；`index.json` 是选人顺序。每个角色 74 个文件，共 1110 个。格式见 [change_effects.md](change_effects.md)。 |
+| `preview.html`（根目录） | 图鉴：切角色/技能、对比四级、范围标尺、反复看特效。开发工具，双击打开，不参与构建。 |
+| `design/` | 出包说明与出包校验记录（`README.txt` / `validation.txt`）。 |
+| `scripts/check-champion.mjs` | 素材包校验器：尺寸、命名、逐格像素（空帧/安全边/步态/八边形/强度曲线）+ catalog 字段校验。 |
 | `public/lang/*.css` | 每个语言一份样式表，由 `translate.js` 按需注入，不是 JS 文案表。 |

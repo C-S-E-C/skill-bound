@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "lightning_hammer",
+  "element": "lightning",
+  "name_zh": "雷角锤卫",
+  "name_en": "Stormhorn",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "ground_bus": {
+      "blend": "normal"
+    }
+  }
+}

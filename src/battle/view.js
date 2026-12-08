@@ -323,16 +323,19 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
             }
 
             // Latency is measured against this peer, so it is meaningless for
-            // the local player (always 0ms).
+            // the local player (always 0ms). A peer that never answers stands
+            // in as a grey "?" instead of an invisible blank: silence here used
+            // to look like the feature was broken.
             const latency = Number(player.latencyMs);
-            const showLatency = !isSelf && Number.isFinite(latency) && latency > 0;
+            const stale = player.latencyStale === true;
+            const showLatency = !isSelf && (stale || (Number.isFinite(latency) && latency > 0));
             view.latencyLabel.visible = showLatency;
             if (showLatency) {
-                const text = formatLatency(latency);
+                const text = stale ? "?" : formatLatency(latency);
                 if (view.latencyText !== text) {
                     view.latencyText = text;
                     view.latencyLabel.text = text;
-                    view.latencyLabel.style.fill = latencyColor(latency);
+                    view.latencyLabel.style.fill = stale ? 0x8b98a8 : latencyColor(latency);
                 }
             }
         });

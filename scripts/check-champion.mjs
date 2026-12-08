@@ -1,453 +1,172 @@
-#!/usr/bin/env node
 /**
- * Validate a champion asset pack against `change_effects.md`.
+ * 角色素材包校验（八技能版）。
  *
- *   node scripts/check-champion.mjs                # every pack under public/champions
- *   node scripts/check-champion.mjs <pack> [...]   # one or more pack folders
+ *   node scripts/check-champion.mjs                  # 全部 15 个角色
+ *   node scripts/check-champion.mjs fire_swordsman   # 只校验一个
  *
- * The contract is deliberately mechanical: sizes, grid layout, file names and
- * the element <-> skill mapping are all fixed, so this script can check a pack
- * without a browser, a bundler or any image library — it only reads the PNG
- * header (IHDR) and the JSON.
+ * 数据源：public/data/skill-catalog.json（15 角色 × 8 技能，含四级数值）
+ * 素材：  public/champions/<id>/（walk / idle / icons / fx）+ index.json
  *
- * Exit code 1 when a pack has an error. Warnings never fail the run.
+ * 除了尺寸与命名，这里会解 PNG 像素逐格检查：每格非空、安全边、步态差异、
+ * 图标八边形、一次性特效的中段强度曲线。0 error 才算通过。
  */
-import { readFile, readdir, stat } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { inflateSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const CATALOG_PATH = join(ROOT, "public/data/skills.json");
-const CHAMPION_ROOT = join(ROOT, "public/champions");
-
-// ---- the contract (mirror of change_effects.md) --------------------------
-const ELEMENTS = [
-  "fire", "ice", "lightning", "wind", "water", "shadow", "beacon", "rock",
-  "sand", "forest", "time", "space", "soul", "poison", "gold",
-];
-const SLOT_ORDER = ["offense", "defense", "support", "control", "utility"];
-const DIRECTIONS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-/** Idle stills are named after the direction, lower-case (n.png, ne.png, ...). */
-const idleFile = (direction) => `${direction.toLowerCase()}.png`;
-
-const CHAR_FRAME = 64;
-const CHAR_COLUMNS = 4;
-const CHAR_ROWS = 8;
-const CHAR_FRAME_MS = [60, 250];
-
-const ICON_SIZE = 48;
-
-const FX_FRAME = 96;
-const FX_COLUMNS = 6;
-const FX_ROWS = 1;
-const FX_FRAME_MS = [40, 300];
-const BLEND_MODES = new Set(["add", "normal"]);
-
-const SKILL_LEVELS = [1, 2, 3, 4];
-const ID_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
-const FILE_RE = /^[a-z0-9][a-z0-9_.-]*$/;
-const LAYER_HINT = {
-  line: "projectile",
-  cone: "fan",
-  circle: "shockwave",
-  bounce: "bounce",
-  self: "aura",
-  target: "lock-on",
-  placed: "zone",
-  wall: "wall",
-  teleport: "blink",
-  trail: "trail",
-  global: "screen",
-};
-
-// ---- reporting -----------------------------------------------------------
-function createReport(packName) {
-  const entries = [];
-  return {
-    packName,
-    entries,
-    error: (message) => entries.push({ level: "error", message }),
-    warn: (message) => entries.push({ level: "warn", message }),
-    ok: (message) => entries.push({ level: "ok", message }),
-    errors: () => entries.filter((entry) => entry.level === "error").length,
-    warnings: () => entries.filter((entry) => entry.level === "warn").length,
+const root = fileURLToPath(new URL('../', import.meta.url));
+const base = join(root, 'public', 'champions');
+const defs = JSON.parse(readFileSync(join(root,'public','data','skill-catalog.json'),'utf8'));
+const ids = defs.map(h=>h.id);
+const dirs = ['n','ne','e','se','s','sw','w','nw'];
+const namePattern = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+const errors = [], warnings = [];
+const counts = {heroes:0, walk:0, idle:0, icons:0, fx:0, walk_frames:0, fx_frames:0};
+const issue=(file,msg)=>errors.push(file+' — '+msg);
+function equalSet(a,b) { return a.length===b.length && [...a].sort().every((s,i)=>s===[...b].sort()[i]); }
+function checkDir(where,names){
+  if(!existsSync(where)){issue(where,'目录缺失');return;}
+  const actually=readdirSync(where);
+  for(const filename of names)if(!actually.includes(filename))issue(where+'/'+filename,'文件缺失或大小写不符');
+  for(const f of actually)if(!names.includes(f))warnings.push(where+'/'+f+' — 清单外文件');
+}
+function paeth(a,b,c) {
+  const p=a+b-c, x=Math.abs(p-a),y=Math.abs(p-b),z=Math.abs(p-c);
+  return x<=y&&x<=z?a:y<=z?b:c;
+}
+function openPng(path,w,h,limit) {
+  const b=readFileSync(path);
+  if(b.length>limit*1024)warnings.push(path+' — 超出体积预算');
+  if(!b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) || b.toString('ascii',12,16)!=='IHDR')throw Error('PNG 文件头无效');
+  if(b.readUInt32BE(16)!==w||b.readUInt32BE(20)!==h)throw Error('尺寸应为 '+w+'×'+h);
+  if(b[24]!==8||b[25]!==6||b[26]!==0||b[27]!==0||b[28]!==0)throw Error('需使用 8-bit RGBA、标准编码且非隔行');
+  const chunks=[];let ended=false;
+  for(let pos=8;pos+12<=b.length;){
+    const length=b.readUInt32BE(pos),type=b.toString('ascii',pos+4,pos+8);
+    if(pos+length+12>b.length)throw Error('PNG 数据截断');
+    if(type==='IDAT')chunks.push(b.subarray(pos+8,pos+length+8));
+    if(type==='IEND'){ended=true;break;}
+    pos+=length+12;
+  }
+  if(!ended)throw Error('缺少 IEND');
+  const raw=inflateSync(Buffer.concat(chunks)),stride=w*4;
+  if(raw.length!==h*(stride+1))throw Error('像素数据长度异常');
+  const px=Buffer.alloc(h*stride);
+  for(let y=0;y<h;y++){
+    const src=y*(stride+1),dst=y*stride,filter=raw[src];
+    if(filter>4)throw Error('未知滤波器');
+    for(let x=0;x<stride;x++){
+      const l=x>=4?px[dst+x-4]:0,u=y?px[dst+x-stride]:0,ul=y&&x>=4?px[dst+x-stride-4]:0;
+      const d=filter===1?l:filter===2?u:filter===3?Math.floor((l+u)/2):filter===4?paeth(l,u,ul):0;
+      px[dst+x]=(raw[src+1+x]+d)&255;
+    }
+  }
+  return {px,w,h};
+}
+function checkCells(image,sw,sh,pad,path,allowEmpty=false){
+  const hashes=[], alphaSums=[];
+  const {px,w,h}=image;
+  for(let y0=0;y0<h;y0+=sh)for(let x0=0;x0<w;x0+=sw){
+    let total=0, edge=false;
+    const hash=createHash('sha256');
+    for(let y=0;y<sh;y++){
+      const start=((y0+y)*w+x0)*4;
+      hash.update(px.subarray(start,start+sw*4));
+      for(let x=0;x<sw;x++){
+        const a=px[start+x*4+3];total+=a;
+        if(a&&(x<pad||y<pad||x>=sw-pad||y>=sh-pad))edge=true;
+      }
+    }
+    const idx=hashes.length;
+    if(edge)issue(path,'第 '+(idx+1)+' 格违反 '+pad+'px 安全边');
+    if(!allowEmpty&&!total)issue(path,'第 '+(idx+1)+' 格为空');
+    hashes.push(hash.digest('hex'));alphaSums.push(total);
+  }
+  return {hashes,alphaSums};
+}
+function checkOct(image,path){
+  const {px,w}=image, a=(x,y)=>px[(y*w+x)*4+3];
+  for(const [x,y] of [[7,7],[40,7],[7,40],[40,40]])if(a(x,y))issue(path,'八边形切角不完整');
+  for(const [x,y] of [[24,4],[43,24],[24,43],[4,24],[12,12],[35,12],[12,35],[35,35]])if(!a(x,y))issue(path,'八边形边线缺失');
+}
+function guard(fn,path){try{return fn();}catch(e){issue(path,e.message);return null;}}
+const first=process.argv[2];const selected=first?[basename(resolve(first))]:ids;
+const index=JSON.parse(readFileSync(join(base,'index.json'),'utf8'));
+if(!equalSet(ids,index)||index.join()!==ids.join())issue('index.json','角色顺序、数量或 ID 不符');
+const folders=readdirSync(base).filter(f=>statSync(join(base,f)).isDirectory());
+if(!equalSet(folders,ids))issue('public/champions','角色目录与索引不一致');
+if(ids.length!==15||new Set(ids).size!==15||new Set(defs.map(h=>h.element)).size!==15)issue('skill-catalog.json','需有 15 个不同元素和角色');
+for(const id of selected){
+  const h=defs.find(x=>x.id===id),loc=join(base,id);
+  if(!h){issue(id,'角色未登记');continue;}
+  counts.heroes++;
+  const m=guard(()=>JSON.parse(readFileSync(join(loc,'champion.json'),'utf8')),id);
+  if(!m)continue;
+  if(m.schema!==1||m.id!==id||m.element!==h.element||m.name_zh!==h.name_zh||!namePattern.test(id))issue(id,'角色清单身份字段无效');
+  const allowed=['schema','id','element','name_zh','name_en','character','fx','skills','notes'];
+  for(const k of Object.keys(m))if(!allowed.includes(k))issue(id,'未知清单字段 '+k);
+  const msOkay=(v,a,b)=>v===undefined || (Number.isInteger(v)&&v>=a&&v<=b);
+  if(!msOkay(m.character?.frame_ms,60,250)||!msOkay(m.fx?.frame_ms,40,300))issue(id,'帧长范围无效');
+  if(m.fx?.blend&&!['add','normal'].includes(m.fx.blend))issue(id,'混合模式无效');
+  const skillIds=h.skills.map(s=>s.id);
+  const b=h.base_stats;
+  if(!Number.isInteger(b?.max_hp)||b.max_hp<=0||!Number.isFinite(b.move_speed_tiles_s)||b.move_speed_tiles_s<=0)issue(id,'基础生命或移速不合法');
+  if(!h.identity || typeof h.identity!=='string')issue(id,'角色核心玩法缺失');
+  const validShapes=['line','bounce','cone','circle','self','target','placed','wall','teleport','trail','global'];
+  for(const [i,s] of h.skills.entries()){
+    const label=id+'/'+s.id;
+    const valuesOK=v=>Array.isArray(v)&&v.length===4&&v.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0);
+    if(!s.name_zh||!s.description||!s.growth||!validShapes.includes(s.shape)||!['normal','add'].includes(s.blend)||s.slot!==i+1||s.ultimate!==(i===7))issue(label,'技能字段错误');
+    if(!Array.isArray(s.cooldown_s)||s.cooldown_s.length!==4||s.cooldown_s.some(n=>!Number.isInteger(n)||n<20)||(s.ultimate&&Math.min(...s.cooldown_s)<65))issue(label,'缺四级长冷却或终极技冷却不足');
+    if(!Array.isArray(s.stats)||!s.stats.length||s.stats.some(r=>!r.label||!r.unit||!valuesOK(r.values)))issue(label,'四级数值不全');
+    if(s.area?.unit!=='格'||!s.area?.label||!valuesOK(s.area?.values)||!['distance','radius','diameter'].includes(s.area?.measure))issue(label,'范围标尺错误');
+    const curves=[s.area,...s.stats].map(v=>v.values);
+    if(new Set([0,1,2,3].map(idx=>curves.map(v=>v[idx]).join('|'))).size!==4)issue(label,'等级成长不完整');
+  }
+  if(skillIds.length!==8||new Set(skillIds).size!==8||skillIds.some(s=>!namePattern.test(s)))issue(id,'技能数量或 ID 无效');
+  for(const [s,v] of Object.entries(m.skills||{})){
+    if(!skillIds.includes(s)||Object.keys(v).some(k=>!['frame_ms','blend'].includes(k))||!msOkay(v.frame_ms,40,300)||(v.blend&&!['add','normal'].includes(v.blend)))issue(id,'技能表现覆盖字段无效 '+s);
+  }
+  const diagram=(file,w,h,limit,sw,sh,pad,kind,allowEmpty=false)=>{
+    const path=join(loc,file);
+    return guard(()=>{
+      const img=openPng(path,w,h,limit),cells=checkCells(img,sw,sh,pad,id+'/'+file,allowEmpty);
+      if(kind==='icons')checkOct(img,id+'/'+file);
+      counts[kind]++;
+      return cells;
+    },id+'/'+file);
   };
-}
-
-function printReport(report) {
-  const shown = report.entries.filter((entry) => entry.level !== "ok");
-  const okCount = report.entries.length - shown.length;
-  console.log(`\npack ${report.packName}`);
-  for (const entry of report.entries) {
-    if (entry.level === "ok") continue;
-    const label = entry.level === "error" ? "ERR " : "WARN";
-    console.log(`  ${label} ${entry.message}`);
+  checkDir(join(loc,'character','idle'),dirs.map(d=>d+'.png'));
+  const walks=diagram('character/walk.png',256,512,160,64,64,4,'walk');
+  if(walks){
+    for(let i=0;i<8;i++)if(new Set(walks.hashes.slice(i*4,i*4+4)).size<3)issue(id,'行走动画步态重复 '+dirs[i]);
+    counts.walk_frames+=walks.hashes.length;
   }
-  if (okCount) console.log(`  ok   ${okCount} check(s) passed`);
-  console.log(
-    `  -> ${report.errors()} error(s), ${report.warnings()} warning(s)`,
-  );
-}
-
-// ---- helpers -------------------------------------------------------------
-function pngInfo(buffer) {
-  if (buffer.length < 29) return { error: "file is too short to be a PNG" };
-  if (buffer.readUInt32BE(0) !== 0x89504e47 || buffer.readUInt32BE(4) !== 0x0d0a1a0a) {
-    return { error: "not a PNG (bad signature)" };
-  }
-  if (buffer.toString("ascii", 12, 16) !== "IHDR") {
-    return { error: "PNG has no IHDR chunk" };
-  }
-  return {
-    width: buffer.readUInt32BE(16),
-    height: buffer.readUInt32BE(20),
-    bitDepth: buffer[24],
-    colorType: buffer[25],
-    interlace: buffer[28],
-  };
-}
-
-function resolveInside(packDir, relativePath) {
-  if (typeof relativePath !== "string" || !relativePath.trim()) return null;
-  if (isAbsolute(relativePath)) return null;
-  const absolute = resolve(packDir, relativePath);
-  const inside = relative(packDir, absolute);
-  if (!inside || inside.startsWith("..") || isAbsolute(inside)) return null;
-  return absolute;
-}
-
-async function fileSize(path) {
-  try {
-    return (await stat(path)).size;
-  } catch {
-    return null;
+  for(const d of dirs)diagram('character/idle/'+d+'.png',64,64,32,64,64,4,'idle');
+  const names=skillIds.flatMap(s=>[1,2,3,4].map(l=>s+'_lv'+l+'.png'));
+  for(const folder of ['icons','fx'])checkDir(join(loc,folder),names);
+  for(const s of h.skills){
+    const iconHashes=[],fxHashes=[];
+    for(let level=1;level<=4;level++){
+      const n=s.id+'_lv'+level+'.png';
+      const ic=diagram('icons/'+n,48,48,32,48,48,2,'icons');
+      const once=['circle','cone','target','teleport','global'].includes(s.shape);
+      const fx=diagram('fx/'+n,576,96,96,96,96,2,'fx',once);
+      if(ic)iconHashes.push(ic.hashes[0]);
+      if(fx){
+        counts.fx_frames+=fx.hashes.length;
+        if(new Set(fx.hashes).size<3)issue(id+'/'+n,'特效动画缺乏不同帧');
+        fxHashes.push(fx.hashes.join(''));
+        if(once && Math.max(...fx.alphaSums.slice(1,5))<=Math.max(fx.alphaSums[0],fx.alphaSums[5]))issue(id+'/'+n,'一次性特效的中段应强于起始/消退帧');
+      }
+    }
+    if(new Set(iconHashes).size!==4||new Set(fxHashes).size!==4)issue(id+'/'+s.id,'四级图像缺失或完全重复');
   }
 }
-
-/**
- * @param {ReturnType<typeof createReport>} report
- * @param {string} packDir
- * @param {string} relativePath
- * @param {{ width: number, height: number, what: string, maxKb?: number }} expected
- */
-async function checkPng(report, packDir, relativePath, expected) {
-  const absolute = resolveInside(packDir, relativePath);
-  if (!absolute) {
-    report.error(`${relativePath}: path escapes the pack folder`);
-    return null;
-  }
-  if (!existsSync(absolute)) {
-    report.error(`${relativePath}: missing (${expected.what})`);
-    return null;
-  }
-  const size = await fileSize(absolute);
-  if (size === null) {
-    report.error(`${relativePath}: cannot read`);
-    return null;
-  }
-  if (size === 0) {
-    report.error(`${relativePath}: empty file`);
-    return null;
-  }
-  if (expected.maxKb && size > expected.maxKb * 1024) {
-    report.warn(`${relativePath}: ${(size / 1024).toFixed(0)} KB (budget ${expected.maxKb} KB)`);
-  }
-  const info = pngInfo(await readFile(absolute));
-  if (info.error) {
-    report.error(`${relativePath}: ${info.error}`);
-    return null;
-  }
-  if (info.bitDepth !== 8) {
-    report.error(`${relativePath}: bit depth ${info.bitDepth}, expected 8`);
-  }
-  if (info.colorType !== 6) {
-    report.error(`${relativePath}: colour type ${info.colorType}, expected 6 (RGBA)`);
-  }
-  if (info.interlace !== 0) {
-    report.error(`${relativePath}: interlaced PNG, expected non-interlaced`);
-  }
-  if (info.width !== expected.width || info.height !== expected.height) {
-    report.error(
-      `${relativePath}: ${info.width}x${info.height}, expected ${expected.width}x${expected.height} (${expected.what})`,
-    );
-    return info;
-  }
-  report.ok(`${relativePath}: ${info.width}x${info.height}`);
-  return info;
-}
-
-/** Files in a folder (empty array when the folder is missing). */
-async function listFiles(dir) {
-  if (!existsSync(dir)) return [];
-  const entries = await readdir(dir, { withFileTypes: true });
-  return entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
-}
-
-// ---- the actual checks ---------------------------------------------------
-async function checkPack(packDir, catalog) {
-  const packName = basename(packDir);
-  const report = createReport(packName);
-
-  const manifestPath = join(packDir, "champion.json");
-  if (!existsSync(manifestPath)) {
-    report.error("champion.json: missing");
-    return report;
-  }
-
-  let manifest;
-  try {
-    manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  } catch (error) {
-    report.error(`champion.json: invalid JSON (${error.message})`);
-    return report;
-  }
-
-  // --- manifest ---------------------------------------------------------
-  const known = new Set(["schema", "id", "element", "name_zh", "name_en", "character", "fx", "skills", "notes"]);
-  for (const key of Object.keys(manifest)) {
-    if (!known.has(key)) report.warn(`champion.json: unknown field "${key}" (ignored)`);
-  }
-  if (manifest.schema !== 1) report.error("champion.json: schema must be 1");
-  if (typeof manifest.id !== "string" || !ID_RE.test(manifest.id)) {
-    report.error("champion.json: id must be snake_case (a-z, 0-9, _)");
-  } else if (manifest.id !== packName) {
-    report.error(`champion.json: id "${manifest.id}" does not match folder "${packName}"`);
-  }
-  if (!ELEMENTS.includes(manifest.element)) {
-    report.error(`champion.json: element "${manifest.element}" is not one of ${ELEMENTS.join(", ")}`);
-    return report;
-  }
-  if (typeof manifest.name_zh !== "string" || !manifest.name_zh.trim()) {
-    report.error("champion.json: name_zh is required");
-  }
-  if (manifest.name_en !== undefined && typeof manifest.name_en !== "string") {
-    report.error("champion.json: name_en must be a string");
-  }
-
-  // --- character --------------------------------------------------------
-  const character = manifest.character ?? {};
-  if (typeof character !== "object" || Array.isArray(character)) {
-    report.error("champion.json: character must be an object");
-  } else {
-    if (character.frame_ms !== undefined &&
-        !(Number.isFinite(character.frame_ms) &&
-          character.frame_ms >= CHAR_FRAME_MS[0] &&
-          character.frame_ms <= CHAR_FRAME_MS[1])) {
-      report.error(`champion.json: character.frame_ms must be ${CHAR_FRAME_MS[0]}..${CHAR_FRAME_MS[1]}`);
-    }
-    for (const key of Object.keys(character)) {
-      if (key !== "frame_ms") report.warn(`champion.json: unknown character field "${key}" (ignored)`);
-    }
-  }
-
-  await checkPng(report, packDir, "character/walk.png", {
-    width: CHAR_FRAME * CHAR_COLUMNS,
-    height: CHAR_FRAME * CHAR_ROWS,
-    what: `${CHAR_COLUMNS} columns x ${CHAR_ROWS} rows of ${CHAR_FRAME}px`,
-    maxKb: 160,
-  });
-
-  const idleDir = join(packDir, "character/idle");
-  if (existsSync(idleDir)) {
-    const expectedIdle = new Set(DIRECTIONS.map((direction) => idleFile(direction)));
-    for (const direction of DIRECTIONS) {
-      await checkPng(report, packDir, `character/idle/${idleFile(direction)}`, {
-        width: CHAR_FRAME,
-        height: CHAR_FRAME,
-        what: "idle still",
-        maxKb: 32,
-      });
-    }
-    for (const name of await listFiles(idleDir)) {
-      if (!expectedIdle.has(name)) {
-        report.warn(`character/idle/${name}: not a direction still (unused)`);
-      }
-    }
-  } else {
-    report.warn("character/idle/: not provided (walk frame 0 will be used for idling)");
-  }
-  for (const name of await listFiles(join(packDir, "character"))) {
-    if (name !== "walk.png") report.warn(`character/${name}: not part of the pack (unused)`);
-  }
-
-  // --- fx defaults ------------------------------------------------------
-  const fx = manifest.fx ?? {};
-  if (typeof fx !== "object" || Array.isArray(fx)) {
-    report.error("champion.json: fx must be an object");
-  } else {
-    if (fx.frame_ms !== undefined &&
-        !(Number.isFinite(fx.frame_ms) &&
-          fx.frame_ms >= FX_FRAME_MS[0] &&
-          fx.frame_ms <= FX_FRAME_MS[1])) {
-      report.error(`champion.json: fx.frame_ms must be ${FX_FRAME_MS[0]}..${FX_FRAME_MS[1]}`);
-    }
-    if (fx.blend !== undefined && !BLEND_MODES.has(fx.blend)) {
-      report.error(`champion.json: fx.blend must be "add" or "normal"`);
-    }
-    for (const key of Object.keys(fx)) {
-      if (!["frame_ms", "blend"].includes(key)) {
-        report.warn(`champion.json: unknown fx field "${key}" (ignored)`);
-      }
-    }
-  }
-
-  // --- skills -----------------------------------------------------------
-  const expectedSkills = catalog.get(manifest.element) ?? [];
-  const overrides = manifest.skills ?? {};
-  if (typeof overrides !== "object" || Array.isArray(overrides)) {
-    report.error("champion.json: skills must be an object keyed by skill id");
-  } else {
-    const expectedIds = new Set(expectedSkills.map((skill) => skill.id));
-    for (const [skillId, value] of Object.entries(overrides)) {
-      if (!expectedIds.has(skillId)) {
-        report.error(
-          `champion.json: skills.${skillId} is not a ${manifest.element} skill ` +
-          `(expected ${[...expectedIds].join(", ")})`,
-        );
-        continue;
-      }
-      if (typeof value !== "object" || Array.isArray(value) || value === null) {
-        report.error(`champion.json: skills.${skillId} must be an object`);
-        continue;
-      }
-      for (const key of Object.keys(value)) {
-        if (!["blend", "frame_ms"].includes(key)) {
-          report.warn(`champion.json: unknown skills.${skillId} field "${key}" (ignored)`);
-        }
-      }
-      if (value.blend !== undefined && !BLEND_MODES.has(value.blend)) {
-        report.error(`champion.json: skills.${skillId}.blend must be "add" or "normal"`);
-      }
-      if (value.frame_ms !== undefined &&
-          !(Number.isFinite(value.frame_ms) &&
-            value.frame_ms >= FX_FRAME_MS[0] &&
-            value.frame_ms <= FX_FRAME_MS[1])) {
-        report.error(`champion.json: skills.${skillId}.frame_ms must be ${FX_FRAME_MS[0]}..${FX_FRAME_MS[1]}`);
-      }
-    }
-  }
-
-  const expectedFiles = new Set();
-  for (const skill of expectedSkills) {
-    for (const level of SKILL_LEVELS) {
-      expectedFiles.add(`fx/${skill.id}_lv${level}.png`);
-      expectedFiles.add(`icons/${skill.id}_lv${level}.png`);
-      await checkPng(report, packDir, `fx/${skill.id}_lv${level}.png`, {
-        width: FX_FRAME * FX_COLUMNS,
-        height: FX_FRAME * FX_ROWS,
-        what: `${FX_COLUMNS} frames of ${FX_FRAME}px (${skill.id} lv${level}, ${LAYER_HINT[skill.shape] ?? skill.shape})`,
-        maxKb: 96,
-      });
-      await checkPng(report, packDir, `icons/${skill.id}_lv${level}.png`, {
-        width: ICON_SIZE,
-        height: ICON_SIZE,
-        what: `icon (${skill.id} lv${level})`,
-        maxKb: 32,
-      });
-    }
-  }
-
-  // Leftovers from a renamed/replaced skill set are the most common mistake.
-  for (const folder of ["fx", "icons"]) {
-    for (const name of await listFiles(join(packDir, folder))) {
-      const relativePath = `${folder}/${name}`;
-      if (!expectedFiles.has(relativePath)) {
-        report.warn(`${relativePath}: not part of this element's kit (unused)`);
-      }
-      if (!FILE_RE.test(name)) {
-        report.error(`${relativePath}: file names must be lower-case a-z 0-9 _ . -`);
-      }
-    }
-  }
-
-  return report;
-}
-
-// ---- entry point ---------------------------------------------------------
-async function loadCatalog() {
-  const data = JSON.parse(await readFile(CATALOG_PATH, "utf8"));
-  const byElement = new Map();
-  for (const skill of data.skills) {
-    if (!byElement.has(skill.element)) byElement.set(skill.element, []);
-    byElement.get(skill.element).push(skill);
-  }
-  // Keep the pack order deterministic: offense, defense, support, control, utility.
-  for (const skills of byElement.values()) {
-    skills.sort((left, right) => SLOT_ORDER.indexOf(left.category) - SLOT_ORDER.indexOf(right.category));
-  }
-  return byElement;
-}
-
-async function main() {
-  const args = process.argv.slice(2).filter((arg) => !arg.startsWith("-"));
-  const catalog = await loadCatalog();
-  let packs = [];
-
-  if (args.length) {
-    packs = args.map((arg) => resolve(process.cwd(), arg));
-    for (const pack of packs) {
-      if (!existsSync(pack)) {
-        console.error(`pack not found: ${pack}`);
-        process.exitCode = 1;
-      }
-    }
-    packs = packs.filter((pack) => existsSync(pack));
-  } else {
-    if (!existsSync(CHAMPION_ROOT)) {
-      console.error(`no packs: ${relative(ROOT, CHAMPION_ROOT)} does not exist`);
-      process.exitCode = 1;
-      return;
-    }
-    const entries = await readdir(CHAMPION_ROOT, { withFileTypes: true });
-    packs = entries
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-      .map((entry) => join(CHAMPION_ROOT, entry.name))
-      .sort();
-
-    // index.json is how the game discovers champions.
-    const indexPath = join(CHAMPION_ROOT, "index.json");
-    if (!existsSync(indexPath)) {
-      console.error("public/champions/index.json: missing (array of champion ids)");
-      process.exitCode = 1;
-    } else {
-      try {
-        const index = JSON.parse(await readFile(indexPath, "utf8"));
-        if (!Array.isArray(index) || index.some((id) => typeof id !== "string" || !ID_RE.test(id))) {
-          console.error("public/champions/index.json: must be an array of snake_case ids");
-          process.exitCode = 1;
-        } else {
-          const indexed = new Set(index);
-          for (const dir of packs) {
-            if (!indexed.has(basename(dir))) {
-              console.error(`public/champions/index.json: missing "${basename(dir)}"`);
-              process.exitCode = 1;
-            }
-          }
-          for (const id of index) {
-            if (!packs.some((dir) => basename(dir) === id)) {
-              console.error(`public/champions/index.json: "${id}" has no folder`);
-              process.exitCode = 1;
-            }
-          }
-        }
-      } catch (error) {
-        console.error(`public/champions/index.json: invalid JSON (${error.message})`);
-        process.exitCode = 1;
-      }
-    }
-  }
-
-  let errors = 0;
-  for (const pack of packs) {
-    const report = await checkPack(pack, catalog);
-    printReport(report);
-    errors += report.errors();
-  }
-
-  const total = packs.length;
-  console.log(`\n${total} pack(s) checked, ${errors} error(s)`);
-  if (errors) process.exitCode = 1;
-}
-
-await main();
+for(const line of warnings)console.warn('WARN '+line);
+for(const line of errors)console.error('ERR '+line);
+console.log(JSON.stringify(counts));
+console.log(errors.length+' error, '+warnings.length+' warning');
+process.exitCode=errors.length?1:0;

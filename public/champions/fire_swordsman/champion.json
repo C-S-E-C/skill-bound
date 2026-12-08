@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "fire_swordsman",
+  "element": "fire",
+  "name_zh": "火元素剑士",
+  "name_en": "Fire Swordsman",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "clinker_grate": {
+      "blend": "normal"
+    }
+  }
+}

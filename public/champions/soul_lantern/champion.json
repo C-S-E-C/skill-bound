@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "soul_lantern",
+  "element": "soul",
+  "name_zh": "幽灯引魂者",
+  "name_en": "Wisp Bearer",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "phantom_decoy": {
+      "blend": "normal"
+    }
+  }
+}

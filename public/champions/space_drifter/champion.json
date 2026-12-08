@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "space_drifter",
+  "element": "space",
+  "name_zh": "星隙旅法师",
+  "name_en": "Rift Drifter",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "hinged_bridge": {
+      "blend": "normal"
+    }
+  }
+}

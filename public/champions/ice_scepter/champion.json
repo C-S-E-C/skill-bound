@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "ice_scepter",
+  "element": "ice",
+  "name_zh": "冰晶杖使",
+  "name_en": "Frost Scepter",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "mirror_prism": {
+      "blend": "normal"
+    },
+    "ice_shutter": {
+      "blend": "normal"
+    }
+  }
+}

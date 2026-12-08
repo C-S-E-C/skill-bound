@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "poison_alchemist",
+  "element": "poison",
+  "name_zh": "毒雾炼金师",
+  "name_en": "Fume Alchemist",
+  "character": {
+    "frame_ms": 110
+  },
+  "fx": {
+    "frame_ms": 80,
+    "blend": "add"
+  },
+  "skills": {
+    "reclaim_still": {
+      "blend": "normal"
+    },
+    "indicator_strip": {
+      "blend": "normal"
+    }
+  }
+}
