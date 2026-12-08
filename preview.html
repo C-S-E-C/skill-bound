@@ -26,7 +26,7 @@ function setPressed(b,on){b.setAttribute('aria-pressed',String(on))}
 function chip(parent,cls,label,action){const b=btn('',action,parent);b.className=cls;const img=new Image();img.alt='';b.append(img);const t=document.createElement('span');t.textContent=label;b.append(t);return b}
 function play(m){mode=m;paused=false;elapsed=0;refresh()}
 function face(d){heading=d;play('walk')}
-const portraitButtons=roster.map((h,i)=>{const b=chip($('portraits'),'portrait',elementNames[i],()=>{actor=i;skill=0;level=1;play('walk')});b.title=h.name_zh;b.setAttribute('aria-label',h.name_zh);b.firstChild.src=url(h.id+'/character/idle/se.png');return b});
+const portraitButtons=roster.map((h,i)=>{const b=chip($('portraits'),'portrait',elementNames[i],()=>{actor=i;skill=0;level=1;play('walk')});b.title=h.name_zh;b.setAttribute('aria-label',h.name_zh);b.firstChild.src=url(h.id+'/character/idle/se.webp');return b});
 const skillButtons=Array.from({length:8},(_,i)=>chip($('abilities'),'ability','',()=>{skill=i;play(mode==='range'?'range':'skill')}));
 const directionButtons=arrows.map((s,i)=>{const b=btn(s,()=>face(i),$('compass'));b.title=names[i];b.setAttribute('aria-label','朝'+names[i]);return b});
 const levelButtons=[1,2,3,4].map(l=>btn(l,()=>{level=l;play(mode==='range'?'range':'skill')},$('levels')));
@@ -55,8 +55,8 @@ function refresh(){
  $('stage').className='stage '+background;$('mode').textContent=names[heading]+' · '+(mode==='walk'?'行走':(mode==='range'?'范围 · ':'')+s.name_zh+' '+level+' 级');$('pause').textContent=paused?'继续':'暂停';
  setPressed($('range'),mode==='range');$('pause').disabled=mode==='range';setPressed($('walk'),mode==='walk');setPressed($('cast'),mode==='skill');swatches.forEach((b,i)=>setPressed(b,backgrounds[i]===background));
  portraitButtons.forEach((b,i)=>setPressed(b,i===actor));directionButtons.forEach((b,i)=>setPressed(b,i===heading));levelButtons.forEach((b,i)=>setPressed(b,i+1===level));
- skillButtons.forEach((b,i)=>{const sk=h.skills[i],f=base()+'icons/'+sk.id+'_lv'+level+'.png';if(b.dataset.file!==f){b.firstChild.src=url(f);b.dataset.file=f}b.lastChild.textContent=sk.name_zh;setPressed(b,i===skill)});
- im(base()+'character/walk.png');im(base()+'fx/'+s.id+'_lv'+level+'.png');
+ skillButtons.forEach((b,i)=>{const sk=h.skills[i],f=base()+'icons/'+sk.id+'_lv'+level+'.webp';if(b.dataset.file!==f){b.firstChild.src=url(f);b.dataset.file=f}b.lastChild.textContent=sk.name_zh;setPressed(b,i===skill)});
+ im(base()+'character/walk.webp');im(base()+'fx/'+s.id+'_lv'+level+'.webp');
 }
 const held=new Set(),movement={ArrowUp:[0,-1],ArrowRight:[1,0],ArrowDown:[0,1],ArrowLeft:[-1,0]};
 function heldDirection(){let x=0,y=0;held.forEach(k=>{x+=movement[k][0];y+=movement[k][1]});if(x||y)face((Math.round(Math.atan2(y,x)/(Math.PI/4))+10)%8)}
@@ -64,8 +64,8 @@ window.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;i
 window.addEventListener('keyup',e=>{if(held.delete(e.key)&&held.size)heldDirection()});window.addEventListener('blur',()=>held.clear());
 let zoom=1, nightFill;
 function resize(){const r=canvas.getBoundingClientRect();canvas.width=Math.max(1,Math.round(r.width));canvas.height=Math.max(1,Math.round(r.height));zoom=Math.max(1,Math.min(5,Math.floor(Math.min(canvas.width/167,canvas.height/142))));buf.width=Math.ceil(canvas.width/zoom);buf.height=Math.ceil(canvas.height/zoom);ctx.imageSmoothingEnabled=false;g.imageSmoothingEnabled=false;nightFill=g.createRadialGradient(buf.width/2,buf.height/2,0,buf.width/2,buf.height/2,Math.max(buf.width,buf.height)*.58);nightFill.addColorStop(0,'#35413c');nightFill.addColorStop(1,'#202726')}
-function body(x,y,f,alpha=1){const i=im(base()+'character/walk.png');if(!ready(i))return;g.save();g.globalAlpha=alpha;g.drawImage(i,f*64,heading*64,64,64,Math.round(x)-32,Math.round(y)-32,64,64);g.restore()}
-function fx(f,x,y,ang){const s=ability(),i=im(base()+'fx/'+s.id+'_lv'+level+'.png');if(!ready(i))return;g.save();g.translate(Math.round(x),Math.round(y));g.rotate(ang);if(background==='night'&&!(blends[hero().element]||[]).includes(s.id))g.globalCompositeOperation='lighter';g.drawImage(i,f*96,0,96,96,-48,-48,96,96);g.restore()}
+function body(x,y,f,alpha=1){const i=im(base()+'character/walk.webp');if(!ready(i))return;g.save();g.globalAlpha=alpha;g.drawImage(i,f*64,heading*64,64,64,Math.round(x)-32,Math.round(y)-32,64,64);g.restore()}
+function fx(f,x,y,ang){const s=ability(),i=im(base()+'fx/'+s.id+'_lv'+level+'.webp');if(!ready(i))return;g.save();g.translate(Math.round(x),Math.round(y));g.rotate(ang);if(background==='night'&&!(blends[hero().element]||[]).includes(s.id))g.globalCompositeOperation='lighter';g.drawImage(i,f*96,0,96,96,-48,-48,96,96);g.restore()}
 function drawRuler(){
  const w=canvas.width,h=canvas.height,ctx2=ctx,area=ability().area,geom=area.measure||'distance';
  const v=Number(area.values[level-1]),max=Math.max(1,...area.values),radial=geom==='radius'||geom==='diameter';

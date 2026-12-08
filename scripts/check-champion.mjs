@@ -24,6 +24,7 @@ const dirs = ['n','ne','e','se','s','sw','w','nw'];
 const namePattern = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 const errors = [], warnings = [];
 const counts = {heroes:0, walk:0, idle:0, icons:0, fx:0, walk_frames:0, fx_frames:0};
+let webpPacks = 0;
 const issue=(file,msg)=>errors.push(file+' — '+msg);
 function equalSet(a,b) { return a.length===b.length && [...a].sort().every((s,i)=>s===[...b].sort()[i]); }
 function checkDir(where,names){
@@ -31,6 +32,44 @@ function checkDir(where,names){
   const actually=readdirSync(where);
   for(const filename of names)if(!actually.includes(filename))issue(where+'/'+filename,'文件缺失或大小写不符');
   for(const f of actually)if(!names.includes(f))warnings.push(where+'/'+f+' — 清单外文件');
+}
+/** Extract size/alpha/losslessness from a WebP container without decoding it. */
+function webpInfo(b) {
+  if(b.length<20||b.toString('ascii',0,4)!=='RIFF'||b.toString('ascii',8,12)!=='WEBP')throw Error('WebP 文件头无效');
+  let pos=12,width=0,height=0,alpha=false,lossless=false;
+  while(pos+8<=b.length){
+    const type=b.toString('ascii',pos,pos+4),size=b.readUInt32LE(pos+4),start=pos+8;
+    if(type==='VP8X'){
+      const flags=b[start];
+      alpha=alpha||(flags&0x10)!==0;
+      width=b.readUIntLE(start+4,3)+1;
+      height=b.readUIntLE(start+7,3)+1;
+    }else if(type==='VP8L'){
+      lossless=true;
+      if(b[start]!==0x2f)throw Error('VP8L 签名错误');
+      const b0=b[start+1],b1=b[start+2],b2=b[start+3],b3=b[start+4];
+      width=width||1+(b0|((b1&0x3f)<<8));
+      height=height||1+((b1>>6)|(b2<<2)|((b3&0x0f)<<10));
+      alpha=alpha||((b3>>4)&1)===1;
+    }else if(type==='VP8 '){
+      width=width||(b.readUInt16LE(start+6)&0x3fff);
+      height=height||(b.readUInt16LE(start+8)&0x3fff);
+    }else if(type==='ALPH')alpha=true;
+    pos=start+size+(size&1);
+  }
+  if(!width||!height)throw Error('WebP 尺寸缺失');
+  return {width,height,alpha,lossless};
+}
+/** PNG: full decode (pixel checks). WebP: header-only check, returns null. */
+function checkImage(path,w,h,limit) {
+  if(!path.endsWith('.webp'))return openPng(path,w,h,limit);
+  const b=readFileSync(path);
+  if(b.length>limit*1024)warnings.push(path+' — 超出体积预算');
+  const info=webpInfo(b);
+  if(info.width!==w||info.height!==h)throw Error('尺寸应为 '+w+'×'+h);
+  if(!info.lossless)throw Error('需使用无损 WebP');
+  if(!info.alpha)throw Error('需包含 alpha 通道');
+  return null;
 }
 function paeth(a,b,c) {
   const p=a+b-c, x=Math.abs(p-a),y=Math.abs(p-b),z=Math.abs(p-c);
@@ -102,6 +141,11 @@ for(const id of selected){
   const h=defs.find(x=>x.id===id),loc=join(base,id);
   if(!h){issue(id,'角色未登记');continue;}
   counts.heroes++;
+  // Deliveries arrive as PNG (full pixel checks), the shipped tree is lossless
+  // WebP (header checks only). Detect per pack so both stages work.
+  const ext=existsSync(join(loc,'character','walk.webp'))?'.webp':'.png';
+  const pixelMode=ext==='.png';
+  if(!pixelMode)webpPacks++;
   const m=guard(()=>JSON.parse(readFileSync(join(loc,'champion.json'),'utf8')),id);
   if(!m)continue;
   if(m.schema!==1||m.id!==id||m.element!==h.element||m.name_zh!==h.name_zh||!namePattern.test(id))issue(id,'角色清单身份字段无效');
@@ -132,39 +176,42 @@ for(const id of selected){
   const diagram=(file,w,h,limit,sw,sh,pad,kind,allowEmpty=false)=>{
     const path=join(loc,file);
     return guard(()=>{
-      const img=openPng(path,w,h,limit),cells=checkCells(img,sw,sh,pad,id+'/'+file,allowEmpty);
-      if(kind==='icons')checkOct(img,id+'/'+file);
+      const img=checkImage(path,w,h,limit);
       counts[kind]++;
+      if(kind==='walk')counts.walk_frames+=32;
+      else if(kind==='fx')counts.fx_frames+=6;
+      if(!img)return null; // WebP: no pixels to inspect
+      const cells=checkCells(img,sw,sh,pad,id+'/'+file,allowEmpty);
+      if(kind==='icons')checkOct(img,id+'/'+file);
       return cells;
     },id+'/'+file);
   };
-  checkDir(join(loc,'character','idle'),dirs.map(d=>d+'.png'));
-  const walks=diagram('character/walk.png',256,512,160,64,64,4,'walk');
+  checkDir(join(loc,'character','idle'),dirs.map(d=>d+ext));
+  const walks=diagram('character/walk'+ext,256,512,160,64,64,4,'walk');
   if(walks){
     for(let i=0;i<8;i++)if(new Set(walks.hashes.slice(i*4,i*4+4)).size<3)issue(id,'行走动画步态重复 '+dirs[i]);
-    counts.walk_frames+=walks.hashes.length;
   }
-  for(const d of dirs)diagram('character/idle/'+d+'.png',64,64,32,64,64,4,'idle');
-  const names=skillIds.flatMap(s=>[1,2,3,4].map(l=>s+'_lv'+l+'.png'));
+  for(const d of dirs)diagram('character/idle/'+d+ext,64,64,32,64,64,4,'idle');
+  const names=skillIds.flatMap(s=>[1,2,3,4].map(l=>s+'_lv'+l+ext));
   for(const folder of ['icons','fx'])checkDir(join(loc,folder),names);
   for(const s of h.skills){
     const iconHashes=[],fxHashes=[];
     for(let level=1;level<=4;level++){
-      const n=s.id+'_lv'+level+'.png';
+      const n=s.id+'_lv'+level+ext;
       const ic=diagram('icons/'+n,48,48,32,48,48,2,'icons');
       const once=['circle','cone','target','teleport','global'].includes(s.shape);
       const fx=diagram('fx/'+n,576,96,96,96,96,2,'fx',once);
       if(ic)iconHashes.push(ic.hashes[0]);
       if(fx){
-        counts.fx_frames+=fx.hashes.length;
         if(new Set(fx.hashes).size<3)issue(id+'/'+n,'特效动画缺乏不同帧');
         fxHashes.push(fx.hashes.join(''));
         if(once && Math.max(...fx.alphaSums.slice(1,5))<=Math.max(fx.alphaSums[0],fx.alphaSums[5]))issue(id+'/'+n,'一次性特效的中段应强于起始/消退帧');
       }
     }
-    if(new Set(iconHashes).size!==4||new Set(fxHashes).size!==4)issue(id+'/'+s.id,'四级图像缺失或完全重复');
+    if(pixelMode&&(new Set(iconHashes).size!==4||new Set(fxHashes).size!==4))issue(id+'/'+s.id,'四级图像缺失或完全重复');
   }
 }
+if(webpPacks)console.log('提示：'+webpPacks+' 个角色是 WebP 模式，只做尺寸/格式/结构检查（逐格像素检查在 PNG 交付阶段跑）。');
 for(const line of warnings)console.warn('WARN '+line);
 for(const line of errors)console.error('ERR '+line);
 console.log(JSON.stringify(counts));

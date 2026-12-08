@@ -67,7 +67,7 @@ Object.defineProperty(window, "selfState", {
 
 | 文件 | 作用 |
 | --- | --- |
-| `index.html` | 引导层。缓存更新、哈希校验、注册 Service Worker，最后把 iframe 指向 `/home.html`。开发模式下（`%MODE% === "development"`）跳过预缓存和 SW。 |
+| `index.html` | 引导层。缓存更新、哈希校验、注册 Service Worker，最后把 iframe 指向 `/home.html`。开发模式下（`%MODE% === "development"`）跳过预缓存和 SW。清单超过 48 个文件时下载/校验切到 12 并发并改用汇总日志（贴图预缓存后清单有 1145 项）。 |
 | `public/sw.js` | Service Worker。文档请求走网络优先（否则更新后仍会跑旧引导页），其余资源缓存优先。 |
 | `src/net/index.js` | **控制面。** Cloudflare Worker + Durable Object：房间、成员、WebRTC 信令、配对包中继。挂 `window.net`，接口见 [cfworkers.md](cfworkers.md)。 |
 | `src/net/rtc.js` | **数据面。** 每个对手一条 `RTCDataChannel`，信令走 `net`。负责帧编解码、按 peer 的延迟探测（`latency` 事件 / `rtc.latency(peerId)`）。挂 `window.rtc`。 |
@@ -292,8 +292,9 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 | `public/maps/index.json` | 地图索引。 |
 | `public/data/skill-catalog.json` | **角色技能表（唯一来源）**：15 角色 × 8 技能，每个技能四级数值、冷却、范围、`shape`、`blend`、是否终极技，以及角色生命/移速。 |
 | `public/data/skills.json` | 旧版"15 元素 × 5 技能"设计表（来自 `玩法.md`），保留作设计参考，**不再是角色技能来源**。 |
-| `public/champions/` | 15 个角色素材包：`<id>/character/{walk.png,idle/*.png}`、`icons/` 32 张、`fx/` 32 张、`champion.json`；`index.json` 是选人顺序。每个角色 74 个文件，共 1110 个。格式见 [change_effects.md](change_effects.md)。 |
+| `public/champions/` | 15 个角色素材包，全部**无损 WebP**：`<id>/character/{walk.webp,idle/*.webp}`、`icons/` 32 张、`fx/` 32 张、`champion.json`；`index.json` 是选人顺序。每个角色 74 个文件，共 1110 个（784KB）。格式见 [change_effects.md](change_effects.md)。 |
 | `preview.html`（根目录） | 图鉴：切角色/技能、对比四级、范围标尺、反复看特效。开发工具，双击打开，不参与构建。 |
 | `design/` | 出包说明与出包校验记录（`README.txt` / `validation.txt`）。 |
-| `scripts/check-champion.mjs` | 素材包校验器：尺寸、命名、逐格像素（空帧/安全边/步态/八边形/强度曲线）+ catalog 字段校验。 |
+| `scripts/check-champion.mjs` | 素材包校验器：PNG 走逐格像素检查（空帧/安全边/步态/八边形/强度曲线），WebP 走尺寸/格式/结构检查；两种模式都校验 catalog 字段。 |
+| `scripts/png-to-webp.py` | 把角色贴图无损转成 WebP（逐像素比对），供交付时转码。 |
 | `public/lang/*.css` | 每个语言一份样式表，由 `translate.js` 按需注入，不是 JS 文案表。 |
