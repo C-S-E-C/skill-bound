@@ -11,7 +11,12 @@ const DEFAULT_MAP = "air.map";
 const DEFAULT_TILE = "A";
 const BASIC_MOVE_SPEED = 200; // world units/sec
 let Speed_multifier = 1;
-let SEND_INTERVAL_MS = 32;
+/**
+ * Position updates are 8-byte binary frames (see `encodePositionFrame`), not
+ * ~450-byte JSON envelopes, so 50Hz costs ~400 B/s per player — less than the
+ * old 31Hz JSON stream while feeling noticeably more responsive.
+ */
+let SEND_INTERVAL_MS = 20;
 const DIAGONAL_SPEED_MULTIPLIER = 1 / Math.sqrt(2);
 const WATER_SPEED_MULTIPLIER = 0.6;
 const PLAYER_HITBOX_RADIUS = 14;
@@ -19,6 +24,20 @@ const PLAYER_HITBOX_RADIUS_SQUARED =
     PLAYER_HITBOX_RADIUS * PLAYER_HITBOX_RADIUS;
 const BLOCK_TILE = "B";
 const BATTLE_PROTOCOL = "skillbound.battle.v1";
+/**
+ * Fast-path movement frame. The first byte is the frame opcode: values 0..15
+ * are reserved for `net.PacketType`, so everything above that belongs to the
+ * battle protocol.
+ *
+ *   0        0xC1 opcode
+ *   1        flags (bit 0: still moving)
+ *   2..3     x, uint16 little-endian (world pixels)
+ *   4..5     y, uint16 little-endian
+ *   6..7     sequence, uint16 little-endian
+ */
+const POSITION_FRAME = 0xc1;
+const POSITION_FRAME_BYTES = 8;
+const POSITION_FLAG_MOVING = 0x01;
 const TILE_IMAGES = {
     A: "/images/ground.webp",
     G: "/images/bushes.webp",
@@ -31,9 +50,12 @@ let rtcExpectedPeerIds = [];
 let netHandoffComplete = false;
 const webrtcReadyPeers = new Set();
 const playerCredits = new Map();
-const validatedMoveMessages = new Set();
+// Movement arrives at 50Hz, so these de-duplication sets must be bounded or
+// they grow by millions of entries over a long session.
+const validatedMoveMessages = createBoundedSet(4096);
 const movementVotes = new Map();
-const movementResults = new Set();
+const movementResults = createBoundedSet(4096);
+const MAX_MOVEMENT_VOTES = 2048;
 const debugState = {
     enabled: false,
     // id -> { segments: [{ direct, shortest, smooth, at }] }
@@ -54,6 +76,26 @@ let mapHeight = 100;
 
 const players = new Map();
 let selfState = { id: null, name: "YOU", x: 1600, y: 1600, team: "A" };
+
+/**
+ * peerId -> player id. The DataChannel only tells us which *peer* a frame came
+ * from; the roster from the pairing page tells us which player that peer is.
+ */
+const peerToPlayer = new Map();
+/** playerId -> one-way latency in ms, filled by the rtc `latency` event. */
+const playerLatency = new Map();
+/** Cheap counters for the F3 overlay: are position frames actually flowing? */
+const netStats = {
+    positionFrames: 0,
+    positionBytes: 0,
+    windowFrames: 0,
+    windowStartedAt: 0,
+    framesPerSecond: 0,
+};
+let positionSeq = 0;
+let lastSentDirection = { dx: 0, dy: 0 };
+let wasMoving = false;
+const unknownPeerLogged = new Set();
 
 // Pixi + Rapier. Created in init(); null until then (or on pages where the
 // battle view failed to start).
@@ -398,6 +440,12 @@ async function connectBattleWebRTC() {
         finishNetHandoff();
     });
     rtc.on("message", (event) => {
+        // Movement is an 8-byte binary frame now; everything else stays a JSON
+        // envelope. A peer that still sends JSON strings is handled as before.
+        if (typeof event.data !== "string") {
+            handlePositionFrame(event.data, event.peerId);
+            return;
+        }
         let data;
         try {
             data = JSON.parse(event.data);
@@ -416,6 +464,13 @@ async function connectBattleWebRTC() {
         }
         handleMessage(data.payload, data);
         relayBattleEnvelope(data, event.peerId);
+    });
+    // One event per peer per second (see src/net/rtc.js).
+    rtc.on("latency", (stats) => {
+        const playerId = peerToPlayer.get(Number(stats.peerId));
+        if (!playerId) return;
+        playerLatency.set(playerId, Math.max(0, Number(stats.latencyMs) || 0));
+        renderPlayers();
     });
     rtc.on("close", (peer) => {
         rtcReady = false;
@@ -438,12 +493,15 @@ async function connectBattleWebRTC() {
         return;
     }
 
-    for (const peerId of outgoingPeerIds) {
-        await rtc.connect(peerId, {
-            autoDisconnectNet: false,
-            sessionId: `${sessionId}:${Math.min(localPeerId, peerId)}:${Math.max(localPeerId, peerId)}`,
-        });
-    }
+    // Dial every peer at once. Awaiting them one by one made the mesh start
+    // take N handshakes end to end, and one unreachable peer held the whole
+    // start back for its full timeout.
+    await Promise.all(outgoingPeerIds.map((peerId) => rtc.connect(peerId, {
+        autoDisconnectNet: false,
+        sessionId: `${sessionId}:${Math.min(localPeerId, peerId)}:${Math.max(localPeerId, peerId)}`,
+    }).catch((error) => {
+        log(`WebRTC connect failed for ${peerId}: ${error.message}`);
+    })));
     const openPeerIds = rtc.status().openPeerIds.map(Number);
     openPeerIds.forEach((peerId) => {
         battleSend({ type: "webrtc_ready", peerId: localPeerId }, peerId);
@@ -553,10 +611,25 @@ function readBattleSession() {
     } catch {
         battlePlayers = [];
     }
+    indexPlayersByPeer(battlePlayers);
+}
+
+/**
+ * The pairing page hands over one roster entry per peer, so the battle page
+ * knows which player id owns each DataChannel. Without this the binary
+ * position frames (peerId only) could not be attributed to a player.
+ */
+function indexPlayersByPeer(roster) {
+    (Array.isArray(roster) ? roster : []).forEach((player) => {
+        const peerId = Number(player?.peerId);
+        if (!peerId) return;
+        peerToPlayer.set(peerId, String(player.id || player.name || peerId));
+    });
 }
 
 function applyInitialPlayers() {
     if (!battlePlayers.length) return;
+    indexPlayersByPeer(battlePlayers);
     const statePlayers = {};
     battlePlayers.forEach((player) => {
         statePlayers[player.id || player.name] = {
@@ -573,6 +646,12 @@ function battleSend(payload, peerId) {
         protocol: BATTLE_PROTOCOL,
         sessionId,
         senderId: myId,
+        // Only a *directed* message needs relaying. A broadcast already reached
+        // every open channel; relaying it again made each update fan out n-2
+        // extra times (8 players ~ 6x the traffic) and pushed the mesh into
+        // congestion, which is exactly where the perceived lag came from.
+        relay: Boolean(peerId),
+        hops: 0,
         messageId:
             myId +
             "-" +
@@ -590,7 +669,7 @@ function battleSend(payload, peerId) {
     sendBattleEnvelope(envelope, peerId);
 }
 
-const seenBattleMessages = new Set();
+const seenBattleMessages = createBoundedSet(2048);
 
 function sendBattleEnvelope(envelope, peerId) {
     const encoded = JSON.stringify(envelope);
@@ -605,11 +684,15 @@ function sendBattleEnvelope(envelope, peerId) {
     }
 }
 
+/** At most one relay hop, and only for directed traffic. */
 function relayBattleEnvelope(envelope, fromPeerId) {
+    if (envelope.relay !== true) return;
+    if ((envelope.hops || 0) >= 1) return;
     if (!envelope.messageId || seenBattleMessages.has(envelope.messageId)) return;
     seenBattleMessages.add(envelope.messageId);
+    const relayed = { ...envelope, hops: 1 };
     rtc.status().openPeerIds.forEach((peerId) => {
-        if (peerId !== fromPeerId) sendBattleEnvelope(envelope, peerId);
+        if (peerId !== fromPeerId) sendBattleEnvelope(relayed, peerId);
     });
 }
 
@@ -670,6 +753,10 @@ function handleMessage(msg, envelope = null) {
         const peerId = Number(msg.peerId);
         if (peerId) {
             webrtcReadyPeers.add(peerId);
+            // The frame that announces readiness also tells us which player id
+            // sits behind that peer, which is what the 8-byte position frames
+            // rely on (they carry no player id).
+            if (envelope?.senderId) peerToPlayer.set(peerId, String(envelope.senderId));
             log("WebRTC confirmed by " + peerId + ".");
             finishNetHandoff();
         }
@@ -787,21 +874,42 @@ function recordDebugRoute(id, route) {
     );
 }
 
+/** A movement is never judged against more than this much elapsed time. */
+const MAX_VALIDATION_WINDOW_MS = 250;
+
 function validateRemoteMovement(id, previous, next, messageId) {
     if (!messageId || validatedMoveMessages.has(messageId)) return;
     validatedMoveMessages.add(messageId);
-    const route = buildMovementRoutes(previous, next);
-    recordDebugRoute(id, route);
+
+    const now = performance.now();
+    // The allowance follows the *real* time since this player's previous
+    // packet. An unreliable channel drops updates, and judging a 2-frame gap
+    // against a fixed one-frame budget flagged honest movement as cheating.
+    const elapsedMs = clamp(
+        now - (previous.lastMoveAt || now - SEND_INTERVAL_MS),
+        SEND_INTERVAL_MS,
+        MAX_VALIDATION_WINDOW_MS,
+    );
     const directDistance = distance(previous, next);
+    const allowedDistance =
+        BASIC_MOVE_SPEED * Speed_multifier * (elapsedMs / 1000) * 1.5 + TILE_SIZE * 0.5;
+
+    // Fast path: normal movement never needs a path search. Most packets stop
+    // here, which is what keeps the 50Hz input loop from running a BFS per
+    // received frame.
+    if (directDistance <= allowedDistance) return;
+
+    const route = buildMovementRoutes(previous, next);
+    if (debugState.enabled) recordDebugRoute(id, route);
     const shortestDistance = route.shortest.length > 1
         ? routeLength(route.shortest)
         : directDistance;
-    const allowedDistance = BASIC_MOVE_SPEED * Speed_multifier * (SEND_INTERVAL_MS / 1000) * 1.5;
-    const valid = directDistance <= allowedDistance &&
-        (shortestDistance <= allowedDistance + TILE_SIZE * 1.5 || directDistance <= TILE_SIZE);
+    if (shortestDistance <= allowedDistance + TILE_SIZE * 1.5) {
+        updateDebugOverlay();
+        return;
+    }
     updateDebugOverlay();
     renderDebugRoutes();
-    if (valid) return;
 
     const vote = {
         type: "move_vote",
@@ -820,6 +928,10 @@ function recordMovementVote(vote) {
     if (!record) {
         record = { playerId: vote.playerId, votes: new Map(), announced: false };
         movementVotes.set(vote.moveId, record);
+        // Map iteration is insertion order, so the first key is the oldest.
+        if (movementVotes.size > MAX_MOVEMENT_VOTES) {
+            movementVotes.delete(movementVotes.keys().next().value);
+        }
     }
     if (!record.votes.has(vote.voterId)) record.votes.set(vote.voterId, !!vote.valid);
     finalizeMovementVote(vote.moveId, record);
@@ -885,6 +997,7 @@ function updateSinglePlayer(p, envelope = null) {
         hp: p.hp,
         maxHp: p.max_hp,
         isDead: !!(p.is_dead || p.isDead),
+        lastMoveAt: performance.now(),
     };
 
     players.set(id, record);
@@ -900,6 +1013,105 @@ function updateSinglePlayer(p, envelope = null) {
         setSelfName(record.name);
     }
 
+    renderPlayers();
+}
+
+/* ---------------------------------------------------------------- movement
+ * Position updates are the one message that runs at frame rate, so they get a
+ * fixed-size binary frame instead of a JSON envelope: 8 bytes on the wire plus
+ * the transport's 1-byte frame header, versus ~450 bytes of JSON before.
+ * ------------------------------------------------------------------------ */
+
+function encodePositionFrame(x, y, seq, moving) {
+    const frame = new Uint8Array(POSITION_FRAME_BYTES);
+    const view = new DataView(frame.buffer);
+    frame[0] = POSITION_FRAME;
+    frame[1] = moving ? POSITION_FLAG_MOVING : 0;
+    view.setUint16(2, clamp(Math.round(Number(x) || 0), 0, 0xffff), true);
+    view.setUint16(4, clamp(Math.round(Number(y) || 0), 0, 0xffff), true);
+    view.setUint16(6, seq & 0xffff, true);
+    return frame;
+}
+
+function decodePositionFrame(bytes) {
+    if (!bytes || bytes.byteLength < POSITION_FRAME_BYTES) return null;
+    if (bytes[0] !== POSITION_FRAME) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return {
+        x: view.getUint16(2, true),
+        y: view.getUint16(4, true),
+        seq: view.getUint16(6, true),
+        moving: (bytes[1] & POSITION_FLAG_MOVING) !== 0,
+    };
+}
+
+function sendPositionFrame(moving) {
+    positionSeq = (positionSeq + 1) & 0xffff;
+    const frame = encodePositionFrame(selfState.x, selfState.y, positionSeq, moving);
+    netStats.positionFrames += 1;
+    netStats.positionBytes += frame.byteLength;
+    const now = performance.now();
+    if (!netStats.windowStartedAt) netStats.windowStartedAt = now;
+    netStats.windowFrames += 1;
+    if (now - netStats.windowStartedAt >= 1000) {
+        netStats.framesPerSecond =
+            (netStats.windowFrames * 1000) / (now - netStats.windowStartedAt);
+        netStats.windowStartedAt = now;
+        netStats.windowFrames = 0;
+    }
+    if (typeof rtc !== "undefined") rtc.broadcast(frame);
+}
+
+function handlePositionFrame(bytes, peerId) {
+    const frame = decodePositionFrame(bytes);
+    if (!frame) return;
+
+    const peer = Number(peerId);
+    const id = peerToPlayer.get(peer);
+    if (!id) {
+        // The roster has not arrived yet (or this peer is not a player). The
+        // next frames will be attributed once it does.
+        if (!unknownPeerLogged.has(peer)) {
+            unknownPeerLogged.add(peer);
+            log(`Position frames from unindexed peer ${peer}; waiting for the roster.`);
+        }
+        return;
+    }
+
+    const previous = players.get(id) || null;
+    // The data channel is unordered: a stale frame must not overwrite a newer
+    // position. The modular difference also handles the 16-bit wrap-around.
+    // After a pause (reconnect, respawn) the sequence can be anything, so the
+    // ordering rule only applies to frames from the same burst.
+    if (typeof previous?.seq === "number" &&
+        performance.now() - (previous.lastMoveAt || 0) < 500) {
+        const delta = (frame.seq - previous.seq) & 0xffff;
+        if (delta === 0 || delta > 0x8000) return;
+    }
+
+    if (previous) {
+        validateRemoteMovement(id, previous, frame, `${peer}:${frame.seq}`);
+    } else if (!players.has(id)) {
+        // First frame before any roster snapshot: create the record so the
+        // player is visible instead of silently dropped.
+        log(`Position frames arrived for ${id} before its roster entry.`);
+    }
+
+    const record = {
+        ...(previous || {}),
+        id,
+        name: previous?.name || id,
+        team: previous?.team || "A",
+        x: frame.x,
+        y: frame.y,
+        moving: frame.moving,
+        seq: frame.seq,
+        lastMoveAt: performance.now(),
+    };
+    players.set(id, record);
+    // Always push to the renderer: even an unchanged position matters when the
+    // frame says "stopped", and the interpolator needs periodic samples to
+    // notice a player who is pushing against a wall.
     renderPlayers();
 }
 
@@ -947,6 +1159,8 @@ function updateSelfMovement(dt, now) {
     if (!engine) return;
     const dir = getInputDirection();
     const moving = dir.dx !== 0 || dir.dy !== 0;
+    const directionChanged =
+        dir.dx !== lastSentDirection.dx || dir.dy !== lastSentDirection.dy;
 
     // Rapier's character controller owns collision: it slides along walls and
     // runs at a fixed 60Hz regardless of the render frame rate. selfState is
@@ -960,25 +1174,19 @@ function updateSelfMovement(dt, now) {
     selfState.x = position.x;
     selfState.y = position.y;
 
-    if (!moving) return;
-    if (now - lastSendTime >= SEND_INTERVAL_MS) {
-        lastSendTime = now;
-        const update = {
-            type: "player_update",
-            action: "move",
-            player: {
-                ...selfState,
-                x: Math.round(selfState.x),
-                y: Math.round(selfState.y),
-            },
-            direction: { x: dir.dx, y: dir.dy },
-            x: Math.round(selfState.x),
-            y: Math.round(selfState.y),
-        };
-        battleSend(update);
-        updateDebugOverlay();
-        renderDebugRoutes();
-    }
+    // Send while moving, plus one extra frame on the transition to idle so
+    // remote players stop exactly where we did. A direction change is sent
+    // immediately instead of waiting up to one interval: that wait used to be
+    // pure input-to-screen latency (up to 32ms just to start moving).
+    if (!moving && !wasMoving) return;
+    if (!directionChanged && now - lastSendTime < SEND_INTERVAL_MS) return;
+
+    lastSendTime = now;
+    lastSentDirection = { dx: dir.dx, dy: dir.dy };
+    wasMoving = moving;
+    sendPositionFrame(moving);
+    updateDebugOverlay();
+    renderDebugRoutes();
 }
 
 function getInputDirection() {
@@ -1105,33 +1313,53 @@ function buildMovementRoutes(previous, next) {
     return { direct, shortest, smooth };
 }
 
-function findShortestRoute(start, end) {
+/** How far around a movement pair the route search may wander, in tiles. */
+const MAX_ROUTE_TILES = 6;
+
+function findShortestRoute(start, end, maxRadius = MAX_ROUTE_TILES) {
     const startTile = worldToTile(start);
     const endTile = worldToTile(end);
-    const queue = [startTile];
-    const cameFrom = new Map([[tileKey(startTile), null]]);
+    // One movement step is a few pixels, so only the tiles between the two
+    // endpoints can matter. The old full-map BFS ran on every received packet
+    // (hundreds of times per second in a 4v4) and was a real frame-time cost.
+    const minX = Math.max(0, Math.min(startTile.x, endTile.x) - maxRadius);
+    const maxX = Math.min(mapWidth - 1, Math.max(startTile.x, endTile.x) + maxRadius);
+    const minY = Math.max(0, Math.min(startTile.y, endTile.y) - maxRadius);
+    const maxY = Math.min(mapHeight - 1, Math.max(startTile.y, endTile.y) + maxRadius);
     const directions = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    while (queue.length) {
-        const current = queue.shift();
-        if (current.x === endTile.x && current.y === endTile.y) break;
-        directions.forEach(([dx, dy]) => {
+    const cameFrom = new Map([[tileKey(startTile), null]]);
+    const queue = [startTile];
+    // Index-based queue: `Array#shift()` made the old BFS O(n) per node.
+    let head = 0;
+    let found = false;
+    while (head < queue.length) {
+        const current = queue[head];
+        head += 1;
+        if (current.x === endTile.x && current.y === endTile.y) {
+            found = true;
+            break;
+        }
+        for (const [dx, dy] of directions) {
             const candidate = { x: current.x + dx, y: current.y + dy };
-            const key = tileKey(candidate);
             if (
-                candidate.x < 0 ||
-                candidate.y < 0 ||
-                candidate.x >= mapWidth ||
-                candidate.y >= mapHeight ||
-                cameFrom.has(key) ||
+                candidate.x < minX ||
+                candidate.x > maxX ||
+                candidate.y < minY ||
+                candidate.y > maxY
+            ) continue;
+            const key = tileKey(candidate);
+            if (cameFrom.has(key)) continue;
+            if (
                 isBlockedByTile(
                     candidate.x * TILE_SIZE + TILE_SIZE / 2,
                     candidate.y * TILE_SIZE + TILE_SIZE / 2,
                 )
-            ) return;
+            ) continue;
             cameFrom.set(key, current);
             queue.push(candidate);
-        });
+        }
     }
+    if (!found) return [{ x: start.x, y: start.y }, { x: end.x, y: end.y }];
     const path = [];
     let cursor = endTile;
     while (cursor && cameFrom.has(tileKey(cursor))) {
@@ -1185,6 +1413,14 @@ function renderPlayers() {
     if (engine && myId && !players.has(myId)) {
         players.set(myId, { ...selfState, id: myId });
     }
+    // Latency lives in its own map because a roster snapshot replaces every
+    // record; injecting it here keeps the numbers on screen across snapshots.
+    if (playerLatency.size) {
+        for (const [id, player] of players) {
+            const latency = playerLatency.get(id);
+            if (latency != null) player.latencyMs = latency;
+        }
+    }
     engine?.syncPlayers(players, String(myId));
 }
 
@@ -1207,6 +1443,18 @@ function updateDebugOverlay() {
     );
     const percent = (value) => `${(Number(value || 0) / totalRenderMs * 100).toFixed(1)}%`;
     const entries = Array.from(playerCredits.entries()).map(([id, credit]) => `${id}: credit ${credit}`);
+    // One line per peer: the one-way figure is what the name tags show, and
+    // rtt/jitter/loss explain why it looks the way it does.
+    const links = (typeof rtc !== "undefined" && typeof rtc.latencies === "function"
+        ? rtc.latencies()
+        : []
+    ).map((link) => {
+        const name = peerToPlayer.get(Number(link.peerId)) || `peer ${link.peerId}`;
+        return `  ${name}: ${formatLatency(link.latencyMs)} one-way` +
+            ` | rtt ${Math.round(link.rttMs)}ms` +
+            ` | jitter ${link.jitterMs.toFixed(1)}ms` +
+            ` | loss ${link.lossPct}%`;
+    });
     dom.debugStatus.textContent = [
         "F3 DEBUG",
         `FPS: ${(frameStats.fps || 0).toFixed(1)} | frame: ${frameStats.frameMs.toFixed(2)}ms`,
@@ -1217,9 +1465,19 @@ function updateDebugOverlay() {
         `Tiles: ${stats.tileCount || 0} | players drawn: ${stats.playerCount || 0}`,
         `Projectiles: ${Number(stats.projectilesMs || 0).toFixed(2)}ms / ${stats.projectileCount || 0} (${percent(stats.projectilesMs)})`,
         `Effects: ${Number(stats.effectsMs || 0).toFixed(2)}ms / ${stats.effectCount || 0} (${percent(stats.effectsMs)})`,
+        `Net: ${(netStats.framesPerSecond || 0).toFixed(1)} pos frames/s` +
+            ` | ${netStats.positionFrames} sent | ${(netStats.positionBytes / 1024).toFixed(1)} KiB`,
+        ...links,
         `Self: (${Math.round(selfState.x)}, ${Math.round(selfState.y)})`,
         ...entries,
     ].join("\n");
+}
+
+/** `42ms`, or `-` before the first probe comes back. */
+function formatLatency(ms) {
+    const value = Number(ms);
+    if (!Number.isFinite(value) || value < 0) return "-";
+    return `${Math.round(value)}ms`;
 }
 
 function isTile(worldX, worldY, tileType) {
@@ -1296,6 +1554,31 @@ function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
 }
 
+/**
+ * A Set with a fixed capacity and FIFO eviction. The netcode dedupes packet
+ * ids; at 50Hz an unbounded Set grows without limit for the whole match.
+ */
+function createBoundedSet(limit) {
+    const values = new Set();
+    const order = [];
+    return {
+        has: (value) => values.has(value),
+        add(value) {
+            if (values.has(value)) return;
+            values.add(value);
+            order.push(value);
+            if (order.length > limit) values.delete(order.shift());
+        },
+        delete(value) {
+            if (!values.delete(value)) return false;
+            return true;
+        },
+        get size() {
+            return values.size;
+        },
+    };
+}
+
 function hashCode(str) {
     let hash = 0;
     for (let i = 0; i < str.length; i++) {
@@ -1314,7 +1597,7 @@ function sanitizeMapName(mapName) {
 
 // Expose the top-level bindings so the other classic-era modules, which
 // read each other by bare name, keep resolving through the global object.
-Object.assign(window, { BASIC_MOVE_SPEED, BATTLE_PROTOCOL, BLOCK_TILE, DEFAULT_MAP, DEFAULT_TILE, DIAGONAL_SPEED_MULTIPLIER, GAMEPAD_DEADZONE, PLAYER_HITBOX_RADIUS, PLAYER_HITBOX_RADIUS_SQUARED, SEND_INTERVAL_MS, SelfUpdaateMessageCount, Speed_multifier, TILE_IMAGES, WATER_SPEED_MULTIPLIER, applyCredit, applyGameState, applyGamepadDeadzone, applyInitialPlayers, applyMovementResult, battlePeerIds, battlePlayers, battleSend, beginAutomaticStart, bindEvents, bindGamepadEvents, bindInventoryEvents, buildGameState, buildMovementRoutes, cacheDom, circleIntersectsTile, clamp, countdownActive, countdownStartedAt, countdownTimer, cycleInventoryPage, debugState, distance, dom, netHandoffComplete, finalizeMovementVote, findShortestRoute, finishNetHandoff, frameStats, gameLoop, gamepadButtonAxis, gamepadState, getGamepadButtonSlot, getGamepadInventorySlot, getInputDirection, getMapCell, getMapCellByWorld, handleInventoryKey, handleMessage, hashCode, inventoryState, isBlockedByTile, isGamepadPageButtonPressed, isTile, keys, lastFrameTime, lastSendTime, listGamepads, log, mapRows, movementResults, movementVoteThreshold, movementVotes, myId, playerCredits, players, pollGamepad, readBattleSession, readPlayerPos, readStickAxes, receiveMovementVote, reconnectTimers, recordMovementVote, refreshGamepadPicker, relayBattleEnvelope, renderDebugRoutes, routeLength, rtcExpectedPeerIds, rtcReady, sanitizeMapName, schedulePeerReconnect, seenBattleMessages, selectInventorySlot, sendBattleEnvelope, sessionId, setStatus, showInventory, smoothRoute, started, tileKey, uniquePeerIds, updateDebugOverlay, updateSelfMovement, updateSinglePlayer, validateRemoteMovement, validatedMoveMessages, webrtcReadyPeers, worldToTile });
+Object.assign(window, { BASIC_MOVE_SPEED, BATTLE_PROTOCOL, BLOCK_TILE, DEFAULT_MAP, DEFAULT_TILE, DIAGONAL_SPEED_MULTIPLIER, GAMEPAD_DEADZONE, PLAYER_HITBOX_RADIUS, PLAYER_HITBOX_RADIUS_SQUARED, SEND_INTERVAL_MS, SelfUpdaateMessageCount, Speed_multifier, TILE_IMAGES, WATER_SPEED_MULTIPLIER, applyCredit, applyGameState, applyGamepadDeadzone, applyInitialPlayers, applyMovementResult, battlePeerIds, battlePlayers, battleSend, beginAutomaticStart, bindEvents, bindGamepadEvents, bindInventoryEvents, buildGameState, buildMovementRoutes, cacheDom, circleIntersectsTile, clamp, countdownActive, countdownStartedAt, countdownTimer, cycleInventoryPage, debugState, decodePositionFrame, distance, dom, encodePositionFrame, finalizeMovementVote, findShortestRoute, finishNetHandoff, formatLatency, frameStats, gameLoop, gamepadButtonAxis, gamepadState, getGamepadButtonSlot, getGamepadInventorySlot, getInputDirection, getMapCell, getMapCellByWorld, handleInventoryKey, handleMessage, handlePositionFrame, hashCode, indexPlayersByPeer, inventoryState, isBlockedByTile, isGamepadPageButtonPressed, isTile, keys, lastFrameTime, lastSendTime, listGamepads, log, mapRows, movementResults, movementVoteThreshold, movementVotes, myId, netHandoffComplete, netStats, peerToPlayer, playerCredits, playerLatency, players, pollGamepad, readBattleSession, readPlayerPos, readStickAxes, receiveMovementVote, reconnectTimers, recordMovementVote, refreshGamepadPicker, relayBattleEnvelope, renderDebugRoutes, routeLength, rtcExpectedPeerIds, rtcReady, sanitizeMapName, schedulePeerReconnect, seenBattleMessages, selectInventorySlot, sendBattleEnvelope, sendPositionFrame, sessionId, setStatus, showInventory, smoothRoute, started, tileKey, uniquePeerIds, updateDebugOverlay, updateSelfMovement, updateSinglePlayer, validateRemoteMovement, validatedMoveMessages, webrtcReadyPeers, worldToTile });
 Object.defineProperty(window, "TILE_SIZE", { get: () => TILE_SIZE, set: (value) => { TILE_SIZE = value; }, configurable: true });
 Object.defineProperty(window, "mapWidth", { get: () => mapWidth, set: (value) => { mapWidth = value; }, configurable: true });
 Object.defineProperty(window, "mapHeight", { get: () => mapHeight, set: (value) => { mapHeight = value; }, configurable: true });

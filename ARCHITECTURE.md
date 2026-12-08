@@ -70,7 +70,8 @@ Object.defineProperty(window, "selfState", {
 | `index.html` | 引导层。缓存更新、哈希校验、注册 Service Worker，最后把 iframe 指向 `/home.html`。开发模式下（`%MODE% === "development"`）跳过预缓存和 SW。 |
 | `public/sw.js` | Service Worker。文档请求走网络优先（否则更新后仍会跑旧引导页），其余资源缓存优先。 |
 | `src/net/index.js` | **控制面。** Cloudflare Worker + Durable Object：房间、成员、WebRTC 信令、配对包中继。挂 `window.net`，接口见 [cfworkers.md](cfworkers.md)。 |
-| `src/net/rtc.js` | **数据面。** 每个对手一条 `RTCDataChannel`，信令走 `net`。挂 `window.rtc`。 |
+| `src/net/rtc.js` | **数据面。** 每个对手一条 `RTCDataChannel`，信令走 `net`。负责帧编解码、按 peer 的延迟探测（`latency` 事件 / `rtc.latency(peerId)`）。挂 `window.rtc`。 |
+| `src/net/codec.js` | **线格式。** 一字节帧类型 + 载荷；大载荷走 gzip（`CompressionStream`），延迟探测走独立的 13 字节二进制帧。 |
 | `src/js/shell.js` | 调试面板：标题栏、标签页、日志条目、联机事件钩子。轮询等待 `window.net` 出现后订阅 `connected / disconnected / state / error / packet / peer-observed / peer-join / peer-leave / room` 事件。 |
 | `src/js/audioHandler.js` | 音频。顶层窗口创建 `AudioController`（一个循环播放的 `<audio>`），iframe 里创建 `AudioClient`，通过 `MessageChannel` 发 `audio-play / pause / seek / volume / mute` 指令。两边是同一个文件，靠 `window.top === window` 分支。 |
 | `public/js/crypto.min.js` | 第三方 CryptoJS（110KB，UMD）。引导层用它算 SHA256 校验缓存文件，`runtime.js` 把它桥接给 iframe，`crypto.js` 依赖它。 |
@@ -147,17 +148,62 @@ CPU 计费都不允许把 30Hz 的对战帧塞进去。
 
 `battleSend()` → `sendBattleEnvelope()` → `rtc.send/broadcast()`（走 DataChannel）。
 收到时 `handleMessage()` 先按 `protocol` 过滤，再分派给 `handleMessage` 的具体分支。
-`relayBattleEnvelope()` 会把某些消息转发给其他 peer，所以在 3 人以上时形成中继。
+`relayBattleEnvelope()` 只转发定向消息（`relay: true`）且最多一跳（`hops < 1`）：
+广播本身已经到达每个打开的通道，再中继一次等于把 8 人局的流量放大 6 倍——这正是之前
+"延迟高"的主因之一。
+
+### 数据面线格式（`src/net/codec.js`）
+
+每条 `RTCDataChannel` 消息都是一个帧：`[帧类型 1B][载荷]`。
+
+| 帧类型 | 值 | 含义 |
+| --- | --- | --- |
+| `DATA_JSON` | 0x80 | UTF-8 JSON（对战信封） |
+| `DATA_BINARY` | 0x81 | 不透明字节（配对包） |
+| `DATA_JSON_GZIP` | 0x82 | gzip 后的 JSON |
+| `DATA_BINARY_GZIP` | 0x83 | gzip 后的字节 |
+| `PING` / `PONG` | 0x84 / 0x85 | 8 字节 float64 UTC 毫秒 + 4 字节序号 |
+
+帧类型都在 0x80 以上，和载荷里的 `net.PacketType`（0..15）不可能冲突；收到裸 JSON
+字符串或裸 `PacketType` 开头的二进制时按旧协议兼容处理，滚动发布时新旧客户端可以互
+通。
+
+**gzip 是"按体积"触发的**：`CompressionStream` 是异步 API，对 30~50Hz 的小包做压缩
+等于用一整个微任务 + worker 往返换几十字节，反而增加延迟。所以默认只压缩
+≥256 字节的载荷（`localStorage.netGzipThreshold` 可调，`localStorage.netGzip = "0"`
+可整体关闭），典型收益是 8 人 `game_state` 快照 773B → 242B。真正压延迟的是下面
+的位置帧：8 字节二进制，同步发送，不走 gzip。
+
+压缩是异步的，所以每个 peer 有一条"压缩发送链"保证相对顺序；小帧在链空闲时同步写出，
+不会被排队。
+
+### 延迟显示
+
+`rtc.js` 每秒给每个 peer 发一个 `PING`，载荷是**本机 `Date.now()` 的 UTC 时间戳**；
+对端原样回显成 `PONG`，发送方用自己收到回显的 `Date.now()` 相减：
+
+```
+rtt     = Date.now() - at      // 只用到发送方一个时钟
+one-way = rtt / 2              // 界面上显示的单向延迟
+```
+
+这样做而不是"各发各的时间戳互减"，是因为两台设备的墙钟可能差几小时——只有一个时钟
+参与运算时，结果天然免疫时钟偏差。EWMA 平滑后连同抖动（RFC 3550 式）和丢包率一起
+通过 `latency` 事件抛出；`battle.js` 把它映射到玩家 id，画在角色名牌下方（F3 面板里
+还有 rtt / jitter / loss 明细），shell 面板的连接卡片也会显示一行。
 
 ### 移动校验（反作弊设计）
 
 因为是无权威服务器的 P2P，位置由玩家自己上报。`battle.js` 用一套投票机制兜底：
 
-1. 收到别人的 `player_update` 后，`validateRemoteMovement()` 用
-   **BFS 最短路**（`findShortestRoute`，跑在整数格子上）重新算一遍它能不能走到新位置；
-2. 算出允许的距离上限，超出就判定为可疑；
+1. 收到别人的位置帧后，`validateRemoteMovement()` 先按**真实经过时间**（距上一条的间隔，
+   上限 250ms）算出允许距离；直线距离在允许范围内就直接通过，绝大多数包走到这里；
+2. 只有超出时才用 **BFS 最短路**（`findShortestRoute`，跑在整数格子上，半径 6 格）复核；
+   原先是每个包都跑一次全图 BFS，4v4 时每秒上千次，是主要的帧时间开销之一；
 3. 把判定作为一票广播出去（`recordMovementVote` / `receiveMovementVote`），
    达到阈值（`movementVoteThreshold()`）才采纳或拒绝。
+4. 去重集合（`validatedMoveMessages` / `seenBattleMessages` / `movementResults`）
+   都有容量上限并 FIFO 淘汰：50Hz 下一个无上限的 `Set` 一局能涨到上百万条。
 
 这套校验能成立，**是因为移动在网格上是离散的**——整数运算跨浏览器结果一致。
 一旦引入浮点物理，这个模型就不成立了（详见之前的分析）。
@@ -178,16 +224,18 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 主循环每帧做三件事：`pollGamepad()` → `updateSelfMovement(dt)` → `engine.render(dt)`。
 
 `updateSelfMovement()` 只负责把输入方向交给 Rapier 的角色控制器，再把物理位置
-写回 `selfState`；每 `SEND_INTERVAL_MS`（32ms，约 31Hz）把自己的位置打包成
-`player_update` 广播出去。碰撞、滑墙和边界都由物理层完成，不再手写逐轴
-`isBlockedByTile` 判定。
+写回 `selfState`；每 `SEND_INTERVAL_MS`（20ms，50Hz）把自己位置编码成 **8 字节二进制
+帧**（`0xC1 | flags | x u16 | y u16 | seq u16`）广播出去，方向变化时立即补发一帧、停下
+时再补一帧（`moving: false`），所以按下方向键不会先等一个发送周期。早期版本是
+~450 字节的 JSON 信封、31Hz：现在帧率更高、带宽反而更低。碰撞、滑墙和边界都由物理
+层完成，不再手写逐轴 `isBlockedByTile` 判定。
 
 ### 对战引擎（`src/battle/`）
 
 | 层 | 实现 |
 | --- | --- |
 | 地图瓦片 | PixiJS `Sprite` 池，只保留视口内（含 1 格余量）的瓦片，相机跨格时重建 |
-| 玩家 | PixiJS `Container`（圆形 + 名字），远端位置按 `dt` 插值，超过 320px 视为传送 |
+| 玩家 | PixiJS `Container`（圆形 + 名字 + 延迟标签），远端位置按 45ms 快照缓冲插值/短时外推，超过 320px 视为传送 |
 | 镜头 | 平移世界容器（`world.position`），本地玩家仍由 DOM 自绘、固定在屏幕中心 |
 | 物理 | Rapier 2D：每行连续实心瓦片合并成一个 cuboid，再补四面边界墙 |
 | 玩家碰撞 | `KinematicCharacterController`，半径 14，固定 1/60s 步长，最多补 5 步/帧 |
@@ -235,7 +283,7 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 | --- | --- |
 | `flist.txt` | 预缓存清单，第一行版本名，之后一行一个路径/URL。构建的唯一输入。 |
 | `public/dynamic.json` | 运行时配置（汇率、服务器地址、缓存版本号）。 |
-| `public/maps/*.map` | 地图，纯文本按行字符：`A` 地面、`G` 草丛、`W` 水、`B` 阻挡。 |
+| `public/maps/*.map` | 地图，纯文本按行字符：`A` 地面、`G` 草丛、`W` 水、`B` 阻挡。100 行 × 100 字符，行宽必须一致；作者附在末尾的署名行（`MAP BY ...`）按元数据忽略，不会变成第 101 行。 |
 | `public/maps/index.json` | 地图索引。 |
 | `public/data/skills.json` | 技能数据。 |
 | `public/lang/*.css` | 每个语言一份样式表，由 `translate.js` 按需注入，不是 JS 文案表。 |

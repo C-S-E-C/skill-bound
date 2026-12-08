@@ -38,6 +38,33 @@ const TILE_MARGIN = 1;
 const DEBUG_ROUTE_RETENTION_MS = 3000;
 
 /**
+ * Remote players are drawn from a short snapshot buffer instead of easing
+ * towards the newest packet.
+ *
+ * The old loop did `x += (target - x) * dt * 14`, which is an exponential
+ * filter with a ~71ms time constant: every packet was still visually "in
+ * flight" for a tenth of a second. Interpolating between two timestamped
+ * samples and extrapolating briefly when a packet is late removes that
+ * constant lag, and makes motion follows wall-clock time rather than packet
+ * arrival, so a dropped frame no longer stutters the player.
+ *
+ * 45ms is about two 50Hz updates: enough to smooth jitter, small enough that
+ * the opponent still feels immediate.
+ */
+const INTERP_DELAY_MS = 45;
+/** Predicted motion is capped so a lost packet cannot fling a player. */
+const EXTRAPOLATE_MAX_MS = 120;
+/** Update speed cap for extrapolation, in world units/sec. */
+const MAX_EXTRAPOLATE_SPEED = 320;
+/** A jump larger than this is a teleport/respawn, not motion. */
+const SNAP_DISTANCE = 320;
+/** How long samples are kept for interpolation. */
+const SAMPLE_RETENTION_MS = 1000;
+const MAX_SAMPLES = 12;
+/** Pushing against a wall stops the position; after this long, stop predicting. */
+const HALT_AFTER_MS = 80;
+
+/**
  * @param {{
  *   mount: HTMLElement,
  *   tileSize: number,
@@ -208,19 +235,38 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
         label.anchor.set(0.5, 1);
         label.y = -PLAYER_RADIUS - 4;
 
-        root.addChild(body, label);
+        // One-way latency towards this peer, refreshed by rtc's probes.
+        const latencyLabel = new Text({
+            text: "",
+            resolution: 2,
+            style: {
+                fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace",
+                fontSize: 10,
+                fill: 0x8fe3ff,
+                stroke: { color: 0x000000, width: 3 },
+            },
+        });
+        latencyLabel.anchor.set(0.5, 0);
+        latencyLabel.y = PLAYER_RADIUS + 3;
+        latencyLabel.visible = false;
+
+        root.addChild(body, label, latencyLabel);
         return {
             root,
             body,
             label,
+            latencyLabel,
+            latencyText: "",
             isSelf,
             color,
             team: player.team,
             name: String(player.name || "PLAYER"),
             x: Number(player.x) || 0,
             y: Number(player.y) || 0,
-            targetX: Number(player.x) || 0,
-            targetY: Number(player.y) || 0,
+            // Interpolation state: arrival times are the only clock the
+            // renderer needs, so unsynchronised device clocks never matter.
+            samples: [],
+            halted: false,
         };
     }
 
@@ -231,6 +277,7 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
 
     function syncPlayers(players, selfId) {
         const startedAt = performance.now();
+        const now = startedAt;
         const seen = new Set();
 
         players.forEach((player, id) => {
@@ -254,8 +301,9 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
             const zIndex = isSelf ? 1 : 0;
             if (view.root.zIndex !== zIndex) view.root.zIndex = zIndex;
 
-            view.targetX = x;
-            view.targetY = y;
+            // `moving === false` comes from the binary position frame and means
+            // "I stopped": the predictor must not keep going past this sample.
+            pushSample(view, x, y, now, player.moving !== false);
 
             const name = String(player.name || "PLAYER");
             if (view.name !== name) {
@@ -272,6 +320,20 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
                     .circle(0, 0, PLAYER_RADIUS)
                     .fill(color)
                     .stroke({ width: 2, color: 0xe9f5ff });
+            }
+
+            // Latency is measured against this peer, so it is meaningless for
+            // the local player (always 0ms).
+            const latency = Number(player.latencyMs);
+            const showLatency = !isSelf && Number.isFinite(latency) && latency > 0;
+            view.latencyLabel.visible = showLatency;
+            if (showLatency) {
+                const text = formatLatency(latency);
+                if (view.latencyText !== text) {
+                    view.latencyText = text;
+                    view.latencyLabel.text = text;
+                    view.latencyLabel.style.fill = latencyColor(latency);
+                }
             }
         });
 
@@ -331,25 +393,21 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
 
         syncTiles(visibleRange(width, height));
 
-        // Remote players ease towards their last reported position instead of
-        // teleporting on every packet; a large jump is a real teleport/correction.
-        // The local player is the camera anchor: pin it exactly, so the circle
-        // and the world can never drift apart by a smoothing frame.
-        const smoothing = Math.min(1, dt * 14);
-        const snapDistance = 320;
+        // Remote players are sampled at `now - INTERP_DELAY_MS`: far enough
+        // behind the newest packet to always have a second sample to
+        // interpolate towards, close enough not to feel delayed. The local
+        // player is the camera anchor and is pinned exactly in every frame.
+        const now = performance.now();
+        const target = now - INTERP_DELAY_MS;
         playerViews.forEach((view) => {
             if (view.isSelf) {
                 view.x = self.x;
                 view.y = self.y;
             } else {
-                const deltaX = view.targetX - view.x;
-                const deltaY = view.targetY - view.y;
-                if (Math.hypot(deltaX, deltaY) > snapDistance) {
-                    view.x = view.targetX;
-                    view.y = view.targetY;
-                } else {
-                    view.x += deltaX * smoothing;
-                    view.y += deltaY * smoothing;
+                const position = samplePosition(view, target, now);
+                if (position) {
+                    view.x = position.x;
+                    view.y = position.y;
                 }
             }
             view.root.position.set(view.x, view.y);
@@ -385,6 +443,93 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
 
 function teamColor(team) {
     return TEAM_COLORS[team] ?? TEAM_COLORS.A;
+}
+
+/** Green / amber / red buckets, so a bad link is readable at a glance. */
+function latencyColor(ms) {
+    if (ms <= 60) return 0x53f08a;
+    if (ms <= 120) return 0xffcc55;
+    return 0xff6b6b;
+}
+
+function formatLatency(ms) {
+    return `${Math.round(ms)}ms`;
+}
+
+/**
+ * Record one received position.
+ *
+ * Samples are timestamped on *arrival*, which is the only clock both frames
+ * can be trusted to share (the two devices' wall clocks may differ by hours).
+ */
+function pushSample(view, x, y, now, moving) {
+    const samples = view.samples;
+    const last = samples[samples.length - 1];
+    if (last && last.x === x && last.y === y) {
+        // Same position. A stop frame ("moving: false") disables prediction;
+        // a player pushing against a wall keeps reporting "moving" with no
+        // movement, so after a moment record a zero-velocity sample instead.
+        view.halted = !moving;
+        if (moving && now - last.t > HALT_AFTER_MS) {
+            samples.push({ x, y, t: now });
+        }
+        return;
+    }
+    if (last && Math.hypot(x - last.x, y - last.y) > SNAP_DISTANCE) {
+        // Teleport/respawn: the old history would drag the circle across the map.
+        samples.length = 0;
+    }
+    view.halted = !moving;
+    samples.push({ x, y, t: now });
+    while (samples.length > MAX_SAMPLES) samples.shift();
+}
+
+/**
+ * Position at `target` (a timestamp on the arrival clock): interpolate between
+ * the two samples that bracket it, or extrapolate briefly from the newest pair
+ * when the next packet has not arrived yet.
+ */
+function samplePosition(view, target, now) {
+    const samples = view.samples;
+    if (!samples.length) return null;
+
+    while (samples.length > 2 && now - samples[0].t > SAMPLE_RETENTION_MS) {
+        samples.shift();
+    }
+
+    if (samples.length === 1) return samples[0];
+
+    const newest = samples[samples.length - 1];
+    if (target >= newest.t) {
+        if (view.halted) return newest;
+        const previous = samples[samples.length - 2];
+        const span = newest.t - previous.t;
+        if (span <= 0) return newest;
+        const aheadMs = Math.min(target - newest.t, EXTRAPOLATE_MAX_MS);
+        if (aheadMs <= 0) return newest;
+        let vx = ((newest.x - previous.x) / span) * 1000;
+        let vy = ((newest.y - previous.y) / span) * 1000;
+        const speed = Math.hypot(vx, vy);
+        if (speed > MAX_EXTRAPOLATE_SPEED) {
+            vx = (vx / speed) * MAX_EXTRAPOLATE_SPEED;
+            vy = (vy / speed) * MAX_EXTRAPOLATE_SPEED;
+        }
+        return {
+            x: newest.x + (vx * aheadMs) / 1000,
+            y: newest.y + (vy * aheadMs) / 1000,
+        };
+    }
+
+    if (target <= samples[0].t) return samples[0];
+
+    let index = samples.length - 2;
+    while (index > 0 && samples[index].t > target) index -= 1;
+    const a = samples[index];
+    const b = samples[index + 1];
+    const span = b.t - a.t;
+    if (span <= 0) return b;
+    const k = Math.min(1, Math.max(0, (target - a.t) / span));
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
 }
 
 /**

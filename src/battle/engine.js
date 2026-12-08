@@ -11,6 +11,81 @@ import { createBattleView } from "./view.js";
 const DEFAULT_MAP = "air.map";
 const FALLBACK_SIZE = 100;
 
+/** Walkable/solid characters every map may use, even without an image. */
+const DEFAULT_TILE_CHARS = ["A", "G", "W", "B"];
+/** What an unknown character in a row becomes (the renderer's own fallback). */
+const FALLBACK_TILE = "A";
+
+/**
+ * Parse a map file into rectangular rows.
+ *
+ * Map files are a 100x100 grid of tile characters, one row per line, and the
+ * author appends a credit line at the very end:
+ *
+ *     AAAA...AAAA
+ *     ...           (100 rows)
+ *     MAP BY ARTHURCHENCHEN
+ *
+ * Parsing every non-empty line as a row used to turn that credit into a 101st
+ * row: only its first 14-21 characters were tiles, the rest defaulted to
+ * ground, so the map showed a blank row at the bottom that the player could
+ * walk on. The grid width is therefore taken from the *most common* line
+ * length — real rows all agree — and any line of a different width is treated
+ * as metadata and ignored.
+ *
+ * Characters without tile art are coerced to ground, matching what the map
+ * editor reports ("这些格子会按 A 处理") instead of silently dropping a row.
+ *
+ * @param {string} text raw file contents
+ * @param {Iterable<string>} [tileChars] accepted tile characters
+ * @returns {string[]} rows of equal width
+ */
+export function parseMapText(text, tileChars = DEFAULT_TILE_CHARS) {
+    const allowed = tileChars instanceof Set ? tileChars : new Set(tileChars);
+    const lines = String(text ?? "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+    if (!lines.length) throw new Error("empty map");
+
+    const width = dominantRowWidth(lines);
+    const rows = [];
+    const skipped = [];
+    lines.forEach((line, index) => {
+        if (line.length !== width) {
+            // Credit/comment line. Naming it makes a malformed row easy to
+            // find (an uneven row shrinks the map height by one).
+            skipped.push(index + 1);
+            return;
+        }
+        rows.push(Array.from(line, (char) => (allowed.has(char) ? char : FALLBACK_TILE)).join(""));
+    });
+    if (!rows.length) throw new Error("empty map");
+    if (skipped.length) {
+        // Informational only: every map file ends with a credit line.
+        const where = skipped.slice(0, 5).join(", ") + (skipped.length > 5 ? ", ..." : "");
+        console.info(`[map] ignored ${skipped.length} non-grid line(s): ${where} (grid width ${width})`);
+    }
+    return rows;
+}
+
+/** The length shared by the most lines; ties go to the wider one. */
+function dominantRowWidth(lines) {
+    const counts = new Map();
+    for (const line of lines) {
+        counts.set(line.length, (counts.get(line.length) || 0) + 1);
+    }
+    let width = 0;
+    let best = 0;
+    for (const [length, count] of counts) {
+        if (count > best || (count === best && length > width)) {
+            width = length;
+            best = count;
+        }
+    }
+    return width;
+}
+
 /**
  * @param {{
  *   mount: HTMLElement,
@@ -31,6 +106,9 @@ export async function createBattleEngine({
         createBattleView({ mount, tileSize, tileSources }),
         createBattlePhysics({ tileSize, hitboxRadius }),
     ]);
+    // Whatever has art is a valid tile in a map file.
+    const tileChars = new Set(Object.keys(tileSources ?? {}));
+    for (const char of DEFAULT_TILE_CHARS) tileChars.add(char);
 
     const stats = view.stats;
     stats.mapWidth = 0;
@@ -57,11 +135,7 @@ export async function createBattleEngine({
         try {
             const response = await fetch(`/maps/${safeName}`);
             if (!response.ok) throw new Error(`map not found: ${safeName}`);
-            const rows = (await response.text())
-                .split(/\r?\n/)
-                .map((line) => line.trim())
-                .filter(Boolean);
-            if (!rows.length) throw new Error("empty map");
+            const rows = parseMapText(await response.text(), tileChars);
             applyMap(rows);
             return { name: safeName, rows };
         } catch (error) {

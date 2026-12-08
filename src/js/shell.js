@@ -26,6 +26,9 @@
     let hooksStarted = false;
     let netHooked = false;
     let webrtcHooked = false;
+    // Movement frames arrive at 50Hz per peer; logging each one buries every
+    // other event, so binary messages are sampled instead.
+    let binaryMessageCount = 0;
     let audioTimer = null;
     let connectivityTimer = null;
     const netFilters = {
@@ -893,9 +896,19 @@
 
             if (window.rtc && !webrtcHooked) {
                 webrtcHooked = true;
-                ["open", "close", "message", "state", "ice", "peers", "signal-sent", "error"].forEach((name) => {
+                ["open", "close", "message", "state", "ice", "peers", "signal-sent", "latency", "error"].forEach((name) => {
                     window.rtc.on(name, (detail) => {
                         const level = name === "error" ? "error" : name === "open" ? "info" : "debug";
+                        if (name === "message" && detail && typeof detail.data !== "string") {
+                            binaryMessageCount += 1;
+                            if (binaryMessageCount % 60 === 0) {
+                                appendTimed(webrtcTab, "debug", "message", {
+                                    sampled: binaryMessageCount,
+                                    bytes: detail.data?.byteLength ?? 0,
+                                });
+                            }
+                            return;
+                        }
                         appendTimed(webrtcTab, level, name, detail);
                         updateConnectivityPanel();
                     });
@@ -1009,11 +1022,19 @@
             const status = window.rtc.status();
             const open = status.openPeerIds || [];
             const active = open.length > 0;
+            // Spread of the one-way estimates, so a single bad peer is visible
+            // without opening the WebRTC tab.
+            const oneWay = (Array.isArray(status.latencies) ? status.latencies : [])
+                .map((item) => Number(item.latencyMs) || 0)
+                .filter((ms) => ms > 0);
+            const latencyText = oneWay.length
+                ? ` | one-way ${Math.round(Math.min(...oneWay))}-${Math.round(Math.max(...oneWay))}ms`
+                : "";
             setConnectivityCard(
                 "webrtc",
                 active ? "active" : "available",
                 active ? "Using DataChannel" : "Supported, unused",
-                `open=${open.length}`,
+                `open=${open.length}${latencyText}`,
             );
         }
     }

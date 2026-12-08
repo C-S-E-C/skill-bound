@@ -2,7 +2,8 @@
 ## how to make a map
 <hr>
 #### map should be 100\*100 or else it may have problems.
-#### It's OPTIONAL to do multi-lines or not
+#### One row per line, every row the same width (100 characters).
+#### A credit line appended after the grid is ignored (e.g. `MAP BY VFD9654`).
 #### Use thease to make a map
 `
 G - Bush
@@ -19,7 +20,6 @@ AABBAA
 AABBAA
 BBAABB
 `
-This is a example of how to make a map, however the size is wrong, it will do the same as:
-`
-AABBAAAABBAABBAABB
-`
+This is an example of the file layout, however the size is wrong: a real map is 100 rows
+of 100 characters each. Line breaks are the row separators, so a single-line file is read
+as one row and will not load as intended.
