@@ -443,14 +443,22 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
         const target = now - INTERP_DELAY_MS;
         playerViews.forEach((view) => {
             if (view.isSelf) {
+                // The local player never goes through syncPlayers' samples
+                // (those only refresh on roster packets), so its direction has
+                // to come from the frame-to-frame movement of the camera
+                // anchor. Without this the sprite was frozen facing east.
+                const dx = self.x - view.x;
+                const dy = self.y - view.y;
                 view.x = self.x;
                 view.y = self.y;
-            } else {
-                const position = samplePosition(view, target, now);
-                if (position) {
-                    view.x = position.x;
-                    view.y = position.y;
-                }
+                view.root.position.set(view.x, view.y);
+                updateChampionSprite(view, now, dx, dy);
+                return;
+            }
+            const position = samplePosition(view, target, now);
+            if (position) {
+                view.x = position.x;
+                view.y = position.y;
             }
             view.root.position.set(view.x, view.y);
             updateChampionSprite(view, now);
@@ -527,24 +535,35 @@ function championWalkSheet(championId) {
  * Row order of the walk sheet is N, NE, E, SE, S, SW, W, NW while the angle
  * table starts at east (0deg), so `+2` maps angle buckets onto rows.
  */
-function updateChampionSprite(view, now) {
+function updateChampionSprite(view, now, dx = null, dy = null) {
     if (!view.walkFrames) return;
-    const samples = view.samples;
-    const moving = samples.length >= 2 && !view.halted;
-    if (moving) {
-        const last = samples[samples.length - 1];
-        const previous = samples[samples.length - 2];
-        const dx = last.x - previous.x;
-        const dy = last.y - previous.y;
-        if (dx !== 0 || dy !== 0) {
-            const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-            const bucket = Math.round(angle / 45);
-            view.facing = (((bucket % 8) + 8) % 8 + 2) % 8;
+    let moving;
+    if (dx !== null || dy !== null) {
+        // Local player: direction comes straight from this frame's movement.
+        moving = Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01;
+        if (moving) applyFacing(view, dx, dy);
+    } else {
+        // Remote players: the newest two interpolated samples give direction.
+        const samples = view.samples;
+        moving = samples.length >= 2 && !view.halted;
+        if (moving) {
+            const last = samples[samples.length - 1];
+            const previous = samples[samples.length - 2];
+            applyFacing(view, last.x - previous.x, last.y - previous.y);
         }
     }
     const frames = view.walkFrames[view.facing];
     const frame = moving ? Math.floor(now / CHAMPION_WALK_MS) % frames.length : 0;
     if (view.sprite.texture !== frames[frame]) view.sprite.texture = frames[frame];
+}
+
+/** Map a movement delta onto the walk sheet row (0 = north, +2 = east). */
+function applyFacing(view, dx, dy) {
+    if (dx === 0 && dy === 0) return;
+    const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+    const bucket = Math.round(angle / 45);
+    const next = ((((bucket % 8) + 8) % 8) + 2) % 8;
+    if (next !== view.facing) view.facing = next;
 }
 
 function teamColor(team) {

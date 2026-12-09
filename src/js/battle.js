@@ -192,6 +192,7 @@ const gamepadState = {
     leftY: 0,
     rightSlot: null,
     selectedIndex: null,
+    knownCount: -1,
 };
 const GAMEPAD_DEADZONE = 0.22;
 
@@ -339,7 +340,10 @@ function bindGamepadEvents() {
             ? null
             : Number(dom.gamepadPicker.value);
         gamepadState.rightSlot = null;
-        log("Controller selected.");
+        updateInventoryMode();
+        log(gamepadState.selectedIndex == null
+            ? "Keyboard mode selected."
+            : "Controller selected.");
     });
     window.addEventListener("gamepadconnected", () => {
         refreshGamepadPicker();
@@ -372,9 +376,14 @@ function refreshGamepadPicker() {
     const gamepads = listGamepads();
     const previous = gamepadState.selectedIndex;
     dom.gamepadPicker.innerHTML = "";
+    // Keyboard is always the first entry so a connected controller can be
+    // abandoned without unplugging it.
+    dom.gamepadPicker.add(new Option("键盘（无手柄）", ""));
     if (!gamepads.length) {
-        dom.gamepadPicker.add(new Option("No controller detected", ""));
+        dom.gamepadPicker.add(new Option("未检测到手柄", ""));
         gamepadState.selectedIndex = null;
+        dom.gamepadPicker.value = "";
+        updateInventoryMode();
         return;
     }
     gamepads.forEach((gamepad) => {
@@ -385,9 +394,24 @@ function refreshGamepadPicker() {
     });
     const selected = gamepads.some((gamepad) => gamepad.index === previous)
         ? previous
-        : gamepads[0].index;
+        : null; // fresh page load: stay on keyboard until a controller is picked
     gamepadState.selectedIndex = selected;
-    dom.gamepadPicker.value = String(selected);
+    dom.gamepadPicker.value = selected == null ? "" : String(selected);
+    updateInventoryMode();
+}
+
+/**
+ * The skill bar is a horizontal row on keyboard and a ring once a controller
+ * is in use, matching the two input layouts.
+ */
+function updateInventoryMode() {
+    if (!dom.inventory) return;
+    const circular = gamepadState.selectedIndex != null;
+    dom.inventory.classList.toggle("mode-gamepad", circular);
+    const slots = dom.inventory.querySelectorAll(".inventory-slot");
+    slots.forEach((slot, index) => {
+        slot.style.setProperty("--slot-angle", `${index * 45}deg`);
+    });
 }
 
 function bindInventoryEvents() {
@@ -706,10 +730,17 @@ function renderChampionPick(snapshot) {
     const confirmed = new Set(state.confirmed || []);
     const localPick = state.localPick || null;
     const confirmedLocal = confirmed.has(localPeerId);
+    // `picks` is keyed by peerId (peerId -> championId); the grid needs the
+    // reverse lookup. Reading picks[championId] found nothing and every card
+    // fell through to the "已被选走" placeholder.
+    const owners = new Map();
+    Object.entries(picks).forEach(([peerId, championId]) => {
+        if (championId) owners.set(String(championId), Number(peerId));
+    });
 
     dom.pickGrid.querySelectorAll(".pick-card").forEach((card) => {
         const championId = card.dataset.champion;
-        const owner = Number(picks[championId] || 0) || null;
+        const owner = owners.get(String(championId)) || null;
         const mine = owner === localPeerId;
         const ownerInfo = owner ? championPickState.roster.get(owner) : null;
         card.classList.toggle("is-mine", mine);
@@ -718,11 +749,11 @@ function renderChampionPick(snapshot) {
         card.disabled = !!owner && !mine;
         const ownerLabel = card.querySelector(".pick-card-owner");
         if (ownerLabel) {
-            ownerLabel.textContent = mine
-                ? (confirmedLocal ? "已确认" : "你的选择")
-                : ownerInfo
-                    ? `${ownerInfo.name}${confirmed.has(owner) ? " · 已确认" : " · 选择中"}`
-                    : "已被选走";
+            ownerLabel.textContent = owner
+                ? mine
+                    ? (confirmedLocal ? "已确认" : "你的选择")
+                    : `${ownerInfo ? ownerInfo.name : `Player ${owner}`}${confirmed.has(owner) ? " · 已确认" : " · 选择中"}`
+                : "";
         }
     });
 
@@ -1652,7 +1683,11 @@ function pollGamepad() {
         return;
     }
     const available = Array.from(gamepads || []).filter(Boolean);
-    if (gamepadState.selectedIndex == null && available.length) {
+    // Rebuild the <select> only when the set of controllers changes. The old
+    // condition rebuilt it every frame while keyboard mode was active, because
+    // "no controller selected" is now a valid, persistent state.
+    if (gamepadState.knownCount !== available.length) {
+        gamepadState.knownCount = available.length;
         refreshGamepadPicker();
     }
     const gamepad = available.find((candidate) => candidate.index === gamepadState.selectedIndex);

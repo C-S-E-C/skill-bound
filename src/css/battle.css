@@ -233,3 +233,32 @@ body {
     #hud-top,
     #controls-panel { padding: 8px 10px; }
 }
+
+/* Controller mode: the skill bar becomes a ring around the bottom centre.
+   `--slot-angle` is set per slot by updateInventoryMode() in battle.js. */
+#inventory.mode-gamepad {
+    --ring-radius: clamp(88px, 14vmin, 118px);
+    display: block;
+    width: calc(var(--ring-radius) * 2 + var(--slot-size));
+    height: calc(var(--ring-radius) * 2 + var(--slot-size));
+}
+
+#inventory.mode-gamepad .inventory-slot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    margin: calc(var(--slot-size) / -2) 0 0 calc(var(--slot-size) / -2);
+    transform:
+        rotate(var(--slot-angle, 0deg))
+        translateY(calc(var(--ring-radius) * -1))
+        rotate(calc(var(--slot-angle, 0deg) * -1));
+    transition: transform 180ms ease;
+}
+
+#inventory.mode-gamepad .inventory-slot:active {
+    transform:
+        rotate(var(--slot-angle, 0deg))
+        translateY(calc(var(--ring-radius) * -1))
+        rotate(calc(var(--slot-angle, 0deg) * -1))
+        scale(0.94);
+}

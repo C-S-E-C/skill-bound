@@ -154,3 +154,8 @@
 }
 
 .pick-confirm:disabled { opacity: 0.45; cursor: default; }
+
+/* Empty owner pill must not render as a blank badge on free champions. */
+.pick-card-owner:empty {
+    display: none;
+}
