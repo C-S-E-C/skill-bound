@@ -1,0 +1,19 @@
+元素对战 · 局内状态
+────────────────
+技能栏上方　潮盾术士显示三颗水滴，流砂旅者显示三个砂粒，鎏金锤骑显示一枚金币及 0–6 的筹码数。资源属于每名玩家，用技能或切换所选技能时保留。
+场地　　　　火种、幼苗/成熟苗、正极钉和负极钉绘在各自的地图格上。临近消失时会闪烁。
+敌人血条旁　绿药和紫药按目标分别计时，图形和颜色均不同。同色再次命中刷新该色的六秒。对一个敌人结算不应清除另一人的标记，连锁命中例外。
+
+配置和素材
+包内 design/hud.json 列出三种个人资源、地图物件及目标状态的界面位置、上限与图标名。
+icons/ 下是 12 张透明 RGBA WebP，每张 16×16。atlas.webp 和 atlas.json 可合并绘制；frames 的 x/y/w/h 从左上计，以像素为单位。建议整数倍、最近邻采样，保持透明。它们单独放在 public/hud，不占八个技能槽。
+
+个人状态
+在网页载入 resources.js 后使用全局 HudResources，Node 环境可 require。每名玩家单独调用 create('water' | 'sand' | 'gold')。value 是现有数量，max 是上限。重新开局时调用 reset(state)。水系复活同样重置为1层。切换所选技能保留资源。游戏时间每帧传给 tick(state, dtSeconds)，返回已结算消息。暂停时不推进。
+slotState(state,slot) 返回资源是否足以起手。actions(state,slot) 返回动作、是否可用、禁用原因和阶段。对起手与二段分开判断，例如花最后一层开闸后，仍能在一秒后免费合闸。apply(state,actionId,context) 处理施法或已确认的命中、拾取、送达等事件；不要在按下起手按钮时直接判为命中。一次性结算使用 actions 当前生成的 id。等级在 context.level 传入，范围、碰撞、施法前摇、冷却、服务器校验由对战引擎驱动。
+金系的“筹码”用金币符号显示，二者指同一钱包。砂量离战计时应由实际的敌我英雄互伤事件更新。演练的时间按钮便于检查到期和二段窗口，不代表技能冷却。
+
+显示
+hud-view.js 提供 HudView.meter(host,state,getIcon) 画个人储量，以及 availability(state,slot) 用于合并起手与可执行的二段动作。节点渲染可参考包根目录的 局内状态演练.html。hud.css 含这些控件的样式。游戏可只用状态和透明图片、自行绘制按钮。
+world.js 支持 window.HudWorld.mount(container,{element,getIcon,getActor,getName,autoClock}) 以及 Node 的 require。图片解析器分别按状态短名和元素名返回 URL。mount 返回 focus(element)、advance(seconds)、reset()、destroy() 和 model。autoClock 默认为 true，若使用游戏自己的时钟请置 false 后仅调用 advance。切走时 destroy 释放演练视图。实际游戏显示地图标记前仍需按双方视野和技能规则筛选。
+本包提供图鉴、可运行的独立本地演练和可接入的界面素材与状态逻辑，不包含游戏服务器。

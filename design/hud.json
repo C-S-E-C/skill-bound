@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "atlas": "public/hud/atlas.json",
+  "time_unit": "seconds",
+  "personal": {
+    "water": {"placement":"skill_bar","owner_only":true,"label":"潮量","unit":"层","start":1,"max":3,"respawn":1,"display":"slots","full_icon":"tide-on","empty_icon":"tide-off","base_cast_requires_positive":[5,7],"zero_keeps_base_cast":[2,4,8]},
+    "sand": {"placement":"skill_bar","owner_only":true,"label":"砂量","unit":"份","start":0,"max":3,"display":"slots","full_icon":"sand-on","empty_icon":"sand-off","base_cast_requires_positive":[],"out_of_combat_expiry_s":10},
+    "gold": {"placement":"skill_bar","owner_only":true,"label":"金币（筹码）","unit":"枚","start":0,"max":6,"display":"icon_and_count","icon":"coin","base_cast_requires_positive":[2,7]}
+  },
+  "world": {
+    "fire":{"icon":"fire-seed","placement":"world_tile","max":3,"ground_lifetime_s":12,"grass_lifetime_s":16},
+    "forest":{"icon":"seedling","mature_icon":"sapling","placement":"world_tile","max":3,"mature_at_s":2,"lifetime_s":45},
+    "lightning":{"positive":"pole-plus","negative":"pole-minus","placement":"world_tile","max_per_polarity":1,"lifetime_s":12}
+  },
+  "target": {
+    "poison":{"placement":"beside_target_hp","effects":{"green":"poison-green","purple":"poison-purple"},"each_lifetime_s":6,"refresh":"same_color_on_same_target","single_or_dual_slot":3,"dual_required_slot":8}
+  },
+  "expiry_warning_s":2
+}

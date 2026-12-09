@@ -1,4 +1,4 @@
-八技能版 · 发布校验
+单招核对版 · 发布校验
 校验依据为本版原创技能与调整后的八格技术规范。
 
 全阵容校验
@@ -23,8 +23,33 @@ poison_alchemist   0 error, 0 warning
 gold_maul   0 error, 0 warning
 
 离线交互与绑定
-relative (release file) passed: 480 walk crops, 480 skill/rank combinations, 5040 FX crop/transform/blend checks, 10 effect shapes, pause/resume, 3 backgrounds
-inline (release file) passed: 480 walk crops, 480 skill/rank combinations, 5040 FX crop/transform/blend checks, 10 effect shapes, pause/resume, 3 backgrounds
+relative (release file) passed: 480 walk crops, 480 skill/rank combinations, 4680 FX crop/transform/blend checks, 10 effect shapes, pause/resume, 3 backgrounds
+inline (release file) passed: 480 walk crops, 480 skill/rank combinations, 4680 FX crop/transform/blend checks, 10 effect shapes, pause/resume, 3 backgrounds
 
 120 个不同技能 ID，480 个不同按钮，480 张不同特效序列。正八边形边界及升级刻度校验通过。
 独立图鉴中 990 个图片绑定均与包内 PNG 逐字节一致。所有技能均含四级数值、范围和冷却，15 位角色均有基础生命和移速。
+地形试走与术语：按技能校验实际存在的地形规则及无规则时的隐藏状态、相关词条绑定、潮量初始/满层/支出/归零与不同等级结算、水面和陆地通行。本次保留前版八格技能的冷却节奏。
+
+局内状态
+12 枚 16×16 透明状态图标已与图集逐像素对照。独立训练页及图鉴已嵌入相同的状态规则和图标。
+HUD personal resource scenarios passed: 27
+HUD world verified { modelCases: 16, domChecks: 1 }
+训练页面真实按钮通过。7个角色，水／砂／金技能栏、到期闪烁、成长、正负极替换、两名敌人的独立药色、切换后时钟销毁。
+
+技能可用性
+逐招校验通过 { skills: 120, offensive: 68, team: 17, utility: 35 }
+以上是固定对战条件下的规则验算。尚未接入游戏引擎或进行真人对局。
+
+逐招对应检查
+更换 168 张按钮、352 张特效序列。图鉴、核对页和包内图像已核对。
+三人阵容数值检查通过 {
+  teams: 455,
+  heroRuns: 120,
+  rankMedians: 16,
+  oldDamageSlots: 83,
+  newDamageSlots: 68
+}
+团队技能边界检查通过 10 组
+整页离线校验通过。三组互动演练 112 种组合；3 位不可重复选人、4 级、61 次阵容与指标核对、455 队中位数；15 位角色、17 招内嵌图片和双向图鉴链接。
+石障通过占格、旋转、放置、边界绕行、到期、击破、友军与飞弹通行检查。
+核对页验证 480 个技能等级、2880 个帧窗、27 种地图选择、搜索、深链与重绘筛选。

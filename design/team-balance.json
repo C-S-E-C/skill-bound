@@ -1,0 +1,5061 @@
+{
+  "heroes": [
+    {
+      "element": "fire",
+      "name": "火元素剑士",
+      "old_count": 7,
+      "new_count": 6,
+      "old_names": [
+        "火铆钉",
+        "拖火冲刺"
+      ],
+      "new_names": [
+        "火铆钉",
+        "引路火径"
+      ],
+      "old": [
+        {
+          "damage60": 900,
+          "damage3": 300,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 185,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.4,
+              "damage": 115,
+              "slot": 3
+            },
+            {
+              "t": 24,
+              "impact": 24,
+              "damage": 185,
+              "slot": 1
+            },
+            {
+              "t": 30,
+              "impact": 30.4,
+              "damage": 115,
+              "slot": 3
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 185,
+              "slot": 1
+            },
+            {
+              "t": 59,
+              "impact": 59.4,
+              "damage": 115,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1155,
+          "damage3": 385,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 235,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.4,
+              "damage": 150,
+              "slot": 3
+            },
+            {
+              "t": 21,
+              "impact": 21,
+              "damage": 235,
+              "slot": 1
+            },
+            {
+              "t": 26,
+              "impact": 26.4,
+              "damage": 150,
+              "slot": 3
+            },
+            {
+              "t": 42,
+              "impact": 42,
+              "damage": 235,
+              "slot": 1
+            },
+            {
+              "t": 51,
+              "impact": 51.4,
+              "damage": 150,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1753,
+          "damage3": 487,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 292,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.4,
+              "damage": 195,
+              "slot": 3
+            },
+            {
+              "t": 18,
+              "impact": 18,
+              "damage": 292,
+              "slot": 1
+            },
+            {
+              "t": 23,
+              "impact": 23.4,
+              "damage": 195,
+              "slot": 3
+            },
+            {
+              "t": 36,
+              "impact": 36,
+              "damage": 292,
+              "slot": 1
+            },
+            {
+              "t": 45,
+              "impact": 45.4,
+              "damage": 195,
+              "slot": 3
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 292,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2380,
+          "damage3": 595,
+          "casts": 8,
+          "landed_casts": 8,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 355,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.4,
+              "damage": 240,
+              "slot": 3
+            },
+            {
+              "t": 15,
+              "impact": 15,
+              "damage": 355,
+              "slot": 1
+            },
+            {
+              "t": 20,
+              "impact": 20.4,
+              "damage": 240,
+              "slot": 3
+            },
+            {
+              "t": 30,
+              "impact": 30,
+              "damage": 355,
+              "slot": 1
+            },
+            {
+              "t": 39,
+              "impact": 39.4,
+              "damage": 240,
+              "slot": 3
+            },
+            {
+              "t": 45,
+              "impact": 45,
+              "damage": 355,
+              "slot": 1
+            },
+            {
+              "t": 58,
+              "impact": 58.4,
+              "damage": 240,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 390,
+          "damage3": 130,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 130,
+              "slot": 1
+            },
+            {
+              "t": 24,
+              "impact": 24,
+              "damage": 130,
+              "slot": 1
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 130,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 495,
+          "damage3": 165,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 165,
+              "slot": 1
+            },
+            {
+              "t": 21,
+              "impact": 21,
+              "damage": 165,
+              "slot": 1
+            },
+            {
+              "t": 42,
+              "impact": 42,
+              "damage": 165,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 816,
+          "damage3": 204,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 204,
+              "slot": 1
+            },
+            {
+              "t": 18,
+              "impact": 18,
+              "damage": 204,
+              "slot": 1
+            },
+            {
+              "t": 36,
+              "impact": 36,
+              "damage": 204,
+              "slot": 1
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 204,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 996,
+          "damage3": 249,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 249,
+              "slot": 1
+            },
+            {
+              "t": 15,
+              "impact": 15,
+              "damage": 249,
+              "slot": 1
+            },
+            {
+              "t": 30,
+              "impact": 30,
+              "damage": 249,
+              "slot": 1
+            },
+            {
+              "t": 45,
+              "impact": 45,
+              "damage": 249,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "ice",
+      "name": "冰晶杖使",
+      "old_count": 5,
+      "new_count": 4,
+      "old_names": [
+        "铺冰舟",
+        "扇形破冰"
+      ],
+      "new_names": [
+        "铺冰舟",
+        "扇形破冰"
+      ],
+      "old": [
+        {
+          "damage60": 795,
+          "damage3": 310,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 175,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1,
+              "damage": 135,
+              "slot": 5
+            },
+            {
+              "t": 24,
+              "impact": 24.3,
+              "damage": 175,
+              "slot": 1
+            },
+            {
+              "t": 37,
+              "impact": 37,
+              "damage": 135,
+              "slot": 5
+            },
+            {
+              "t": 48,
+              "impact": 48.3,
+              "damage": 175,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1025,
+          "damage3": 400,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 225,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1,
+              "damage": 175,
+              "slot": 5
+            },
+            {
+              "t": 21,
+              "impact": 21.3,
+              "damage": 225,
+              "slot": 1
+            },
+            {
+              "t": 33,
+              "impact": 33,
+              "damage": 175,
+              "slot": 5
+            },
+            {
+              "t": 42,
+              "impact": 42.3,
+              "damage": 225,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1765,
+          "damage3": 495,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 280,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1,
+              "damage": 215,
+              "slot": 5
+            },
+            {
+              "t": 18,
+              "impact": 18.3,
+              "damage": 280,
+              "slot": 1
+            },
+            {
+              "t": 30,
+              "impact": 30,
+              "damage": 215,
+              "slot": 5
+            },
+            {
+              "t": 36,
+              "impact": 36.3,
+              "damage": 280,
+              "slot": 1
+            },
+            {
+              "t": 54,
+              "impact": 54.3,
+              "damage": 280,
+              "slot": 1
+            },
+            {
+              "t": 59,
+              "impact": 59,
+              "damage": 215,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2125,
+          "damage3": 595,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 340,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1,
+              "damage": 255,
+              "slot": 5
+            },
+            {
+              "t": 15,
+              "impact": 15.3,
+              "damage": 340,
+              "slot": 1
+            },
+            {
+              "t": 27,
+              "impact": 27,
+              "damage": 255,
+              "slot": 5
+            },
+            {
+              "t": 30,
+              "impact": 30.3,
+              "damage": 340,
+              "slot": 1
+            },
+            {
+              "t": 45,
+              "impact": 45.3,
+              "damage": 340,
+              "slot": 1
+            },
+            {
+              "t": 53,
+              "impact": 53,
+              "damage": 255,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 559,
+          "damage3": 218,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 123,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1,
+              "damage": 95,
+              "slot": 5
+            },
+            {
+              "t": 24,
+              "impact": 24.3,
+              "damage": 123,
+              "slot": 1
+            },
+            {
+              "t": 37,
+              "impact": 37,
+              "damage": 95,
+              "slot": 5
+            },
+            {
+              "t": 48,
+              "impact": 48.3,
+              "damage": 123,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 720,
+          "damage3": 281,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 158,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1,
+              "damage": 123,
+              "slot": 5
+            },
+            {
+              "t": 21,
+              "impact": 21.3,
+              "damage": 158,
+              "slot": 1
+            },
+            {
+              "t": 33,
+              "impact": 33,
+              "damage": 123,
+              "slot": 5
+            },
+            {
+              "t": 42,
+              "impact": 42.3,
+              "damage": 158,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1237,
+          "damage3": 347,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 196,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1,
+              "damage": 151,
+              "slot": 5
+            },
+            {
+              "t": 18,
+              "impact": 18.3,
+              "damage": 196,
+              "slot": 1
+            },
+            {
+              "t": 30,
+              "impact": 30,
+              "damage": 151,
+              "slot": 5
+            },
+            {
+              "t": 36,
+              "impact": 36.3,
+              "damage": 196,
+              "slot": 1
+            },
+            {
+              "t": 54,
+              "impact": 54.3,
+              "damage": 196,
+              "slot": 1
+            },
+            {
+              "t": 59,
+              "impact": 59,
+              "damage": 151,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1489,
+          "damage3": 417,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 238,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1,
+              "damage": 179,
+              "slot": 5
+            },
+            {
+              "t": 15,
+              "impact": 15.3,
+              "damage": 238,
+              "slot": 1
+            },
+            {
+              "t": 27,
+              "impact": 27,
+              "damage": 179,
+              "slot": 5
+            },
+            {
+              "t": 30,
+              "impact": 30.3,
+              "damage": 238,
+              "slot": 1
+            },
+            {
+              "t": 45,
+              "impact": 45.3,
+              "damage": 238,
+              "slot": 1
+            },
+            {
+              "t": 53,
+              "impact": 53,
+              "damage": 179,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "lightning",
+      "name": "雷角锤卫",
+      "old_count": 6,
+      "new_count": 5,
+      "old_names": [
+        "正极钉",
+        "接力火花"
+      ],
+      "new_names": [
+        "正极钉",
+        "接力解控"
+      ],
+      "old": [
+        {
+          "damage60": 845,
+          "damage3": 340,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 165,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 175,
+              "slot": 7
+            },
+            {
+              "t": 24,
+              "impact": 24,
+              "damage": 165,
+              "slot": 1
+            },
+            {
+              "t": 36,
+              "impact": 36.2,
+              "damage": 175,
+              "slot": 7
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 165,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1075,
+          "damage3": 430,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 215,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 215,
+              "slot": 7
+            },
+            {
+              "t": 21,
+              "impact": 21,
+              "damage": 215,
+              "slot": 1
+            },
+            {
+              "t": 32,
+              "impact": 32.2,
+              "damage": 215,
+              "slot": 7
+            },
+            {
+              "t": 42,
+              "impact": 42,
+              "damage": 215,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1855,
+          "damage3": 530,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 265,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 265,
+              "slot": 7
+            },
+            {
+              "t": 18,
+              "impact": 18,
+              "damage": 265,
+              "slot": 1
+            },
+            {
+              "t": 29,
+              "impact": 29.2,
+              "damage": 265,
+              "slot": 7
+            },
+            {
+              "t": 36,
+              "impact": 36,
+              "damage": 265,
+              "slot": 1
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 265,
+              "slot": 1
+            },
+            {
+              "t": 57,
+              "impact": 57.2,
+              "damage": 265,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2260,
+          "damage3": 645,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 325,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 320,
+              "slot": 7
+            },
+            {
+              "t": 15,
+              "impact": 15,
+              "damage": 325,
+              "slot": 1
+            },
+            {
+              "t": 26,
+              "impact": 26.2,
+              "damage": 320,
+              "slot": 7
+            },
+            {
+              "t": 30,
+              "impact": 30,
+              "damage": 325,
+              "slot": 1
+            },
+            {
+              "t": 45,
+              "impact": 45,
+              "damage": 325,
+              "slot": 1
+            },
+            {
+              "t": 51,
+              "impact": 51.2,
+              "damage": 320,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 348,
+          "damage3": 116,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 116,
+              "slot": 1
+            },
+            {
+              "t": 24,
+              "impact": 24,
+              "damage": 116,
+              "slot": 1
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 116,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 453,
+          "damage3": 151,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 151,
+              "slot": 1
+            },
+            {
+              "t": 21,
+              "impact": 21,
+              "damage": 151,
+              "slot": 1
+            },
+            {
+              "t": 42,
+              "impact": 42,
+              "damage": 151,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 744,
+          "damage3": 186,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 186,
+              "slot": 1
+            },
+            {
+              "t": 18,
+              "impact": 18,
+              "damage": 186,
+              "slot": 1
+            },
+            {
+              "t": 36,
+              "impact": 36,
+              "damage": 186,
+              "slot": 1
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 186,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 912,
+          "damage3": 228,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 228,
+              "slot": 1
+            },
+            {
+              "t": 15,
+              "impact": 15,
+              "damage": 228,
+              "slot": 1
+            },
+            {
+              "t": 30,
+              "impact": 30,
+              "damage": 228,
+              "slot": 1
+            },
+            {
+              "t": 45,
+              "impact": 45,
+              "damage": 228,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "wind",
+      "name": "风羽弓手",
+      "old_count": 6,
+      "new_count": 5,
+      "old_names": [
+        "借风弯箭",
+        "纸鸢侧滑"
+      ],
+      "new_names": [
+        "借风弯箭",
+        "纸鸢救援"
+      ],
+      "old": [
+        {
+          "damage60": 840,
+          "damage3": 320,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 200,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 120,
+              "slot": 4
+            },
+            {
+              "t": 27,
+              "impact": 27,
+              "damage": 200,
+              "slot": 2
+            },
+            {
+              "t": 34,
+              "impact": 34.5,
+              "damage": 120,
+              "slot": 4
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 200,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1230,
+          "damage3": 410,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 255,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 155,
+              "slot": 4
+            },
+            {
+              "t": 24,
+              "impact": 24,
+              "damage": 255,
+              "slot": 2
+            },
+            {
+              "t": 30,
+              "impact": 30.5,
+              "damage": 155,
+              "slot": 4
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 255,
+              "slot": 2
+            },
+            {
+              "t": 59,
+              "impact": 59.5,
+              "damage": 155,
+              "slot": 4
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1530,
+          "damage3": 510,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 315,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 195,
+              "slot": 4
+            },
+            {
+              "t": 21,
+              "impact": 21,
+              "damage": 315,
+              "slot": 2
+            },
+            {
+              "t": 27,
+              "impact": 27.5,
+              "damage": 195,
+              "slot": 4
+            },
+            {
+              "t": 42,
+              "impact": 42,
+              "damage": 315,
+              "slot": 2
+            },
+            {
+              "t": 53,
+              "impact": 53.5,
+              "damage": 195,
+              "slot": 4
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2255,
+          "damage3": 625,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 380,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 245,
+              "slot": 4
+            },
+            {
+              "t": 18,
+              "impact": 18,
+              "damage": 380,
+              "slot": 2
+            },
+            {
+              "t": 24,
+              "impact": 24.5,
+              "damage": 245,
+              "slot": 4
+            },
+            {
+              "t": 36,
+              "impact": 36,
+              "damage": 380,
+              "slot": 2
+            },
+            {
+              "t": 47,
+              "impact": 47.5,
+              "damage": 245,
+              "slot": 4
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 380,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 420,
+          "damage3": 140,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 140,
+              "slot": 2
+            },
+            {
+              "t": 27,
+              "impact": 27,
+              "damage": 140,
+              "slot": 2
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 140,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 537,
+          "damage3": 179,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 179,
+              "slot": 2
+            },
+            {
+              "t": 24,
+              "impact": 24,
+              "damage": 179,
+              "slot": 2
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 179,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 663,
+          "damage3": 221,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 221,
+              "slot": 2
+            },
+            {
+              "t": 21,
+              "impact": 21,
+              "damage": 221,
+              "slot": 2
+            },
+            {
+              "t": 42,
+              "impact": 42,
+              "damage": 221,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1064,
+          "damage3": 266,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 266,
+              "slot": 2
+            },
+            {
+              "t": 18,
+              "impact": 18,
+              "damage": 266,
+              "slot": 2
+            },
+            {
+              "t": 36,
+              "impact": 36,
+              "damage": 266,
+              "slot": 2
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 266,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "water",
+      "name": "潮盾术士",
+      "old_count": 6,
+      "new_count": 5,
+      "old_names": [
+        "蓄力水锤",
+        "回流水标"
+      ],
+      "new_names": [
+        "蓄力水锤",
+        "救生浮标"
+      ],
+      "old": [
+        {
+          "damage60": 650,
+          "damage3": 325,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 165,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 160,
+              "slot": 3
+            },
+            {
+              "t": 30,
+              "impact": 30,
+              "damage": 165,
+              "slot": 2
+            },
+            {
+              "t": 31,
+              "impact": 31.2,
+              "damage": 160,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1245,
+          "damage3": 415,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 210,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 205,
+              "slot": 3
+            },
+            {
+              "t": 27,
+              "impact": 27,
+              "damage": 210,
+              "slot": 2
+            },
+            {
+              "t": 28,
+              "impact": 28.2,
+              "damage": 205,
+              "slot": 3
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 210,
+              "slot": 2
+            },
+            {
+              "t": 55,
+              "impact": 55.2,
+              "damage": 205,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1530,
+          "damage3": 510,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 255,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 255,
+              "slot": 3
+            },
+            {
+              "t": 24,
+              "impact": 24,
+              "damage": 255,
+              "slot": 2
+            },
+            {
+              "t": 25,
+              "impact": 25.2,
+              "damage": 255,
+              "slot": 3
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 255,
+              "slot": 2
+            },
+            {
+              "t": 49,
+              "impact": 49.2,
+              "damage": 255,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1860,
+          "damage3": 620,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 305,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 315,
+              "slot": 3
+            },
+            {
+              "t": 21,
+              "impact": 21,
+              "damage": 305,
+              "slot": 2
+            },
+            {
+              "t": 22,
+              "impact": 22.2,
+              "damage": 315,
+              "slot": 3
+            },
+            {
+              "t": 42,
+              "impact": 42,
+              "damage": 305,
+              "slot": 2
+            },
+            {
+              "t": 43,
+              "impact": 43.2,
+              "damage": 315,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 232,
+          "damage3": 116,
+          "casts": 2,
+          "landed_casts": 2,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 116,
+              "slot": 2
+            },
+            {
+              "t": 30,
+              "impact": 30,
+              "damage": 116,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 441,
+          "damage3": 147,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 147,
+              "slot": 2
+            },
+            {
+              "t": 27,
+              "impact": 27,
+              "damage": 147,
+              "slot": 2
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 147,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 537,
+          "damage3": 179,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 179,
+              "slot": 2
+            },
+            {
+              "t": 24,
+              "impact": 24,
+              "damage": 179,
+              "slot": 2
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 179,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 642,
+          "damage3": 214,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 214,
+              "slot": 2
+            },
+            {
+              "t": 21,
+              "impact": 21,
+              "damage": 214,
+              "slot": 2
+            },
+            {
+              "t": 42,
+              "impact": 42,
+              "damage": 214,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "shadow",
+      "name": "影幕双刃",
+      "old_count": 7,
+      "new_count": 6,
+      "old_names": [
+        "背后突刺",
+        "定影快门"
+      ],
+      "new_names": [
+        "背后突刺",
+        "留影回撤"
+      ],
+      "old": [
+        {
+          "damage60": 1030,
+          "damage3": 235,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.7,
+              "damage": 235,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 3.5,
+              "damage": 280,
+              "slot": 7
+            },
+            {
+              "t": 33,
+              "impact": 33.7,
+              "damage": 235,
+              "slot": 2
+            },
+            {
+              "t": 44,
+              "impact": 46.5,
+              "damage": 280,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1300,
+          "damage3": 300,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.7,
+              "damage": 300,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 3.5,
+              "damage": 350,
+              "slot": 7
+            },
+            {
+              "t": 30,
+              "impact": 30.7,
+              "damage": 300,
+              "slot": 2
+            },
+            {
+              "t": 40,
+              "impact": 42.5,
+              "damage": 350,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1985,
+          "damage3": 375,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.7,
+              "damage": 375,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 3.5,
+              "damage": 430,
+              "slot": 7
+            },
+            {
+              "t": 27,
+              "impact": 27.7,
+              "damage": 375,
+              "slot": 2
+            },
+            {
+              "t": 36,
+              "impact": 38.5,
+              "damage": 430,
+              "slot": 7
+            },
+            {
+              "t": 54,
+              "impact": 54.7,
+              "damage": 375,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2385,
+          "damage3": 455,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.7,
+              "damage": 455,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 3.5,
+              "damage": 510,
+              "slot": 7
+            },
+            {
+              "t": 24,
+              "impact": 24.7,
+              "damage": 455,
+              "slot": 2
+            },
+            {
+              "t": 32,
+              "impact": 34.5,
+              "damage": 510,
+              "slot": 7
+            },
+            {
+              "t": 48,
+              "impact": 48.7,
+              "damage": 455,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 330,
+          "damage3": 165,
+          "casts": 2,
+          "landed_casts": 2,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.7,
+              "damage": 165,
+              "slot": 2
+            },
+            {
+              "t": 33,
+              "impact": 33.7,
+              "damage": 165,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 420,
+          "damage3": 210,
+          "casts": 2,
+          "landed_casts": 2,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.7,
+              "damage": 210,
+              "slot": 2
+            },
+            {
+              "t": 30,
+              "impact": 30.7,
+              "damage": 210,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 789,
+          "damage3": 263,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.7,
+              "damage": 263,
+              "slot": 2
+            },
+            {
+              "t": 27,
+              "impact": 27.7,
+              "damage": 263,
+              "slot": 2
+            },
+            {
+              "t": 54,
+              "impact": 54.7,
+              "damage": 263,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 957,
+          "damage3": 319,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.7,
+              "damage": 319,
+              "slot": 2
+            },
+            {
+              "t": 24,
+              "impact": 24.7,
+              "damage": 319,
+              "slot": 2
+            },
+            {
+              "t": 48,
+              "impact": 48.7,
+              "damage": 319,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "beacon",
+      "name": "晨光翼使",
+      "old_count": 3,
+      "new_count": 2,
+      "old_names": [
+        "双束光箭",
+        "跳跃棱光"
+      ],
+      "new_names": [
+        "双束光箭",
+        "棱光解缚"
+      ],
+      "old": [
+        {
+          "damage60": 860,
+          "damage3": 330,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 200,
+              "slot": 5
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 130,
+              "slot": 7
+            },
+            {
+              "t": 27,
+              "impact": 27,
+              "damage": 200,
+              "slot": 5
+            },
+            {
+              "t": 36,
+              "impact": 36.2,
+              "damage": 130,
+              "slot": 7
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 200,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1055,
+          "damage3": 405,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 245,
+              "slot": 5
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 160,
+              "slot": 7
+            },
+            {
+              "t": 24,
+              "impact": 24,
+              "damage": 245,
+              "slot": 5
+            },
+            {
+              "t": 33,
+              "impact": 33.2,
+              "damage": 160,
+              "slot": 7
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 245,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1455,
+          "damage3": 485,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 295,
+              "slot": 5
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 190,
+              "slot": 7
+            },
+            {
+              "t": 21,
+              "impact": 21,
+              "damage": 295,
+              "slot": 5
+            },
+            {
+              "t": 30,
+              "impact": 30.2,
+              "damage": 190,
+              "slot": 7
+            },
+            {
+              "t": 42,
+              "impact": 42,
+              "damage": 295,
+              "slot": 5
+            },
+            {
+              "t": 59,
+              "impact": 59.2,
+              "damage": 190,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2040,
+          "damage3": 565,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 345,
+              "slot": 5
+            },
+            {
+              "t": 1,
+              "impact": 1.2,
+              "damage": 220,
+              "slot": 7
+            },
+            {
+              "t": 18,
+              "impact": 18,
+              "damage": 345,
+              "slot": 5
+            },
+            {
+              "t": 27,
+              "impact": 27.2,
+              "damage": 220,
+              "slot": 7
+            },
+            {
+              "t": 36,
+              "impact": 36,
+              "damage": 345,
+              "slot": 5
+            },
+            {
+              "t": 53,
+              "impact": 53.2,
+              "damage": 220,
+              "slot": 7
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 345,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 420,
+          "damage3": 140,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 140,
+              "slot": 5
+            },
+            {
+              "t": 27,
+              "impact": 27,
+              "damage": 140,
+              "slot": 5
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 140,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 516,
+          "damage3": 172,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 172,
+              "slot": 5
+            },
+            {
+              "t": 24,
+              "impact": 24,
+              "damage": 172,
+              "slot": 5
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 172,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 621,
+          "damage3": 207,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 207,
+              "slot": 5
+            },
+            {
+              "t": 21,
+              "impact": 21,
+              "damage": 207,
+              "slot": 5
+            },
+            {
+              "t": 42,
+              "impact": 42,
+              "damage": 207,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 968,
+          "damage3": 242,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 242,
+              "slot": 5
+            },
+            {
+              "t": 18,
+              "impact": 18,
+              "damage": 242,
+              "slot": 5
+            },
+            {
+              "t": 36,
+              "impact": 36,
+              "damage": 242,
+              "slot": 5
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 242,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "rock",
+      "name": "磐石盾卫",
+      "old_count": 7,
+      "new_count": 6,
+      "old_names": [
+        "地裂线",
+        "断层合拢"
+      ],
+      "new_names": [
+        "地裂线",
+        "断层合拢"
+      ],
+      "old": [
+        {
+          "damage60": 1450,
+          "damage3": 630,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.8,
+              "damage": 190,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 2.5,
+              "damage": 440,
+              "slot": 8
+            },
+            {
+              "t": 28,
+              "impact": 28.8,
+              "damage": 190,
+              "slot": 3
+            },
+            {
+              "t": 40,
+              "impact": 41.5,
+              "damage": 440,
+              "slot": 8
+            },
+            {
+              "t": 56,
+              "impact": 56.8,
+              "damage": 190,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1735,
+          "damage3": 745,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.8,
+              "damage": 245,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 2.5,
+              "damage": 500,
+              "slot": 8
+            },
+            {
+              "t": 25,
+              "impact": 25.8,
+              "damage": 245,
+              "slot": 3
+            },
+            {
+              "t": 37,
+              "impact": 38.5,
+              "damage": 500,
+              "slot": 8
+            },
+            {
+              "t": 50,
+              "impact": 50.8,
+              "damage": 245,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2055,
+          "damage3": 875,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.8,
+              "damage": 305,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 2.5,
+              "damage": 570,
+              "slot": 8
+            },
+            {
+              "t": 22,
+              "impact": 22.8,
+              "damage": 305,
+              "slot": 3
+            },
+            {
+              "t": 34,
+              "impact": 35.5,
+              "damage": 570,
+              "slot": 8
+            },
+            {
+              "t": 44,
+              "impact": 44.8,
+              "damage": 305,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2780,
+          "damage3": 1015,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.8,
+              "damage": 375,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 2.5,
+              "damage": 640,
+              "slot": 8
+            },
+            {
+              "t": 19,
+              "impact": 19.8,
+              "damage": 375,
+              "slot": 3
+            },
+            {
+              "t": 31,
+              "impact": 32.5,
+              "damage": 640,
+              "slot": 8
+            },
+            {
+              "t": 38,
+              "impact": 38.8,
+              "damage": 375,
+              "slot": 3
+            },
+            {
+              "t": 57,
+              "impact": 57.8,
+              "damage": 375,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 1015,
+          "damage3": 441,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.8,
+              "damage": 133,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 2.5,
+              "damage": 308,
+              "slot": 8
+            },
+            {
+              "t": 28,
+              "impact": 28.8,
+              "damage": 133,
+              "slot": 3
+            },
+            {
+              "t": 40,
+              "impact": 41.5,
+              "damage": 308,
+              "slot": 8
+            },
+            {
+              "t": 56,
+              "impact": 56.8,
+              "damage": 133,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1216,
+          "damage3": 522,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.8,
+              "damage": 172,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 2.5,
+              "damage": 350,
+              "slot": 8
+            },
+            {
+              "t": 25,
+              "impact": 25.8,
+              "damage": 172,
+              "slot": 3
+            },
+            {
+              "t": 37,
+              "impact": 38.5,
+              "damage": 350,
+              "slot": 8
+            },
+            {
+              "t": 50,
+              "impact": 50.8,
+              "damage": 172,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1440,
+          "damage3": 613,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.8,
+              "damage": 214,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 2.5,
+              "damage": 399,
+              "slot": 8
+            },
+            {
+              "t": 22,
+              "impact": 22.8,
+              "damage": 214,
+              "slot": 3
+            },
+            {
+              "t": 34,
+              "impact": 35.5,
+              "damage": 399,
+              "slot": 8
+            },
+            {
+              "t": 44,
+              "impact": 44.8,
+              "damage": 214,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1948,
+          "damage3": 711,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.8,
+              "damage": 263,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 2.5,
+              "damage": 448,
+              "slot": 8
+            },
+            {
+              "t": 19,
+              "impact": 19.8,
+              "damage": 263,
+              "slot": 3
+            },
+            {
+              "t": 31,
+              "impact": 32.5,
+              "damage": 448,
+              "slot": 8
+            },
+            {
+              "t": 38,
+              "impact": 38.8,
+              "damage": 263,
+              "slot": 3
+            },
+            {
+              "t": 57,
+              "impact": 57.8,
+              "damage": 263,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "sand",
+      "name": "流砂旅者",
+      "old_count": 6,
+      "new_count": 5,
+      "old_names": [
+        "穿透砂弹",
+        "塌陷沙脊"
+      ],
+      "new_names": [
+        "穿透砂弹",
+        "塌陷沙脊"
+      ],
+      "old": [
+        {
+          "damage60": 1030,
+          "damage3": 405,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 220,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 185,
+              "slot": 6
+            },
+            {
+              "t": 26,
+              "impact": 26,
+              "damage": 220,
+              "slot": 3
+            },
+            {
+              "t": 44,
+              "impact": 44.5,
+              "damage": 185,
+              "slot": 6
+            },
+            {
+              "t": 52,
+              "impact": 52,
+              "damage": 220,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1310,
+          "damage3": 515,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 280,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 235,
+              "slot": 6
+            },
+            {
+              "t": 23,
+              "impact": 23,
+              "damage": 280,
+              "slot": 3
+            },
+            {
+              "t": 40,
+              "impact": 40.5,
+              "damage": 235,
+              "slot": 6
+            },
+            {
+              "t": 46,
+              "impact": 46,
+              "damage": 280,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1615,
+          "damage3": 635,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 345,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 290,
+              "slot": 6
+            },
+            {
+              "t": 20,
+              "impact": 20,
+              "damage": 345,
+              "slot": 3
+            },
+            {
+              "t": 36,
+              "impact": 36.5,
+              "damage": 290,
+              "slot": 6
+            },
+            {
+              "t": 40,
+              "impact": 40,
+              "damage": 345,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2350,
+          "damage3": 760,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 415,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 345,
+              "slot": 6
+            },
+            {
+              "t": 17,
+              "impact": 17,
+              "damage": 415,
+              "slot": 3
+            },
+            {
+              "t": 32,
+              "impact": 32.5,
+              "damage": 345,
+              "slot": 6
+            },
+            {
+              "t": 34,
+              "impact": 34,
+              "damage": 415,
+              "slot": 3
+            },
+            {
+              "t": 51,
+              "impact": 51,
+              "damage": 415,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 722,
+          "damage3": 284,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 154,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 130,
+              "slot": 6
+            },
+            {
+              "t": 26,
+              "impact": 26,
+              "damage": 154,
+              "slot": 3
+            },
+            {
+              "t": 44,
+              "impact": 44.5,
+              "damage": 130,
+              "slot": 6
+            },
+            {
+              "t": 52,
+              "impact": 52,
+              "damage": 154,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 918,
+          "damage3": 361,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 196,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 165,
+              "slot": 6
+            },
+            {
+              "t": 23,
+              "impact": 23,
+              "damage": 196,
+              "slot": 3
+            },
+            {
+              "t": 40,
+              "impact": 40.5,
+              "damage": 165,
+              "slot": 6
+            },
+            {
+              "t": 46,
+              "impact": 46,
+              "damage": 196,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1132,
+          "damage3": 445,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 242,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 203,
+              "slot": 6
+            },
+            {
+              "t": 20,
+              "impact": 20,
+              "damage": 242,
+              "slot": 3
+            },
+            {
+              "t": 36,
+              "impact": 36.5,
+              "damage": 203,
+              "slot": 6
+            },
+            {
+              "t": 40,
+              "impact": 40,
+              "damage": 242,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1648,
+          "damage3": 533,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 291,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 242,
+              "slot": 6
+            },
+            {
+              "t": 17,
+              "impact": 17,
+              "damage": 291,
+              "slot": 3
+            },
+            {
+              "t": 32,
+              "impact": 32.5,
+              "damage": 242,
+              "slot": 6
+            },
+            {
+              "t": 34,
+              "impact": 34,
+              "damage": 291,
+              "slot": 3
+            },
+            {
+              "t": 51,
+              "impact": 51,
+              "damage": 291,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "forest",
+      "name": "森芽杖灵",
+      "old_count": 5,
+      "new_count": 4,
+      "old_names": [
+        "跳刺苍耳",
+        "叠层花粉"
+      ],
+      "new_names": [
+        "跳刺苍耳",
+        "叠层花粉"
+      ],
+      "old": [
+        {
+          "damage60": 570,
+          "damage3": 130,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 130,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 4,
+              "damage": 155,
+              "slot": 7
+            },
+            {
+              "t": 30,
+              "impact": 31,
+              "damage": 130,
+              "slot": 3
+            },
+            {
+              "t": 40,
+              "impact": 43,
+              "damage": 155,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 875,
+          "damage3": 165,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 165,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 4,
+              "damage": 190,
+              "slot": 7
+            },
+            {
+              "t": 27,
+              "impact": 28,
+              "damage": 165,
+              "slot": 3
+            },
+            {
+              "t": 37,
+              "impact": 40,
+              "damage": 190,
+              "slot": 7
+            },
+            {
+              "t": 54,
+              "impact": 55,
+              "damage": 165,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1050,
+          "damage3": 200,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 200,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 4,
+              "damage": 225,
+              "slot": 7
+            },
+            {
+              "t": 24,
+              "impact": 25,
+              "damage": 200,
+              "slot": 3
+            },
+            {
+              "t": 34,
+              "impact": 37,
+              "damage": 225,
+              "slot": 7
+            },
+            {
+              "t": 48,
+              "impact": 49,
+              "damage": 200,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1225,
+          "damage3": 235,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 235,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 4,
+              "damage": 260,
+              "slot": 7
+            },
+            {
+              "t": 21,
+              "impact": 22,
+              "damage": 235,
+              "slot": 3
+            },
+            {
+              "t": 31,
+              "impact": 34,
+              "damage": 260,
+              "slot": 7
+            },
+            {
+              "t": 42,
+              "impact": 43,
+              "damage": 235,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 400,
+          "damage3": 91,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 91,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 4,
+              "damage": 109,
+              "slot": 7
+            },
+            {
+              "t": 30,
+              "impact": 31,
+              "damage": 91,
+              "slot": 3
+            },
+            {
+              "t": 40,
+              "impact": 43,
+              "damage": 109,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 614,
+          "damage3": 116,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 116,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 4,
+              "damage": 133,
+              "slot": 7
+            },
+            {
+              "t": 27,
+              "impact": 28,
+              "damage": 116,
+              "slot": 3
+            },
+            {
+              "t": 37,
+              "impact": 40,
+              "damage": 133,
+              "slot": 7
+            },
+            {
+              "t": 54,
+              "impact": 55,
+              "damage": 116,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 736,
+          "damage3": 140,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 140,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 4,
+              "damage": 158,
+              "slot": 7
+            },
+            {
+              "t": 24,
+              "impact": 25,
+              "damage": 140,
+              "slot": 3
+            },
+            {
+              "t": 34,
+              "impact": 37,
+              "damage": 158,
+              "slot": 7
+            },
+            {
+              "t": 48,
+              "impact": 49,
+              "damage": 140,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 859,
+          "damage3": 165,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 165,
+              "slot": 3
+            },
+            {
+              "t": 1,
+              "impact": 4,
+              "damage": 182,
+              "slot": 7
+            },
+            {
+              "t": 21,
+              "impact": 22,
+              "damage": 165,
+              "slot": 3
+            },
+            {
+              "t": 31,
+              "impact": 34,
+              "damage": 182,
+              "slot": 7
+            },
+            {
+              "t": 42,
+              "impact": 43,
+              "damage": 165,
+              "slot": 3
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "time",
+      "name": "时轮守望者",
+      "old_count": 5,
+      "new_count": 4,
+      "old_names": [
+        "定身闹钟",
+        "脚印回放"
+      ],
+      "new_names": [
+        "定身闹钟",
+        "加速脚印"
+      ],
+      "old": [
+        {
+          "damage60": 900,
+          "damage3": 215,
+          "casts": 5,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 2,
+              "damage": 215,
+              "slot": 4
+            },
+            {
+              "t": 1,
+              "impact": 3.5,
+              "damage": 235,
+              "slot": 6
+            },
+            {
+              "t": 30,
+              "impact": 32.5,
+              "damage": 235,
+              "slot": 6
+            },
+            {
+              "t": 36,
+              "impact": 38,
+              "damage": 215,
+              "slot": 4
+            }
+          ],
+          "pending_events": [
+            {
+              "t": 59,
+              "impact": 61.5,
+              "damage": 235,
+              "slot": 6
+            }
+          ]
+        },
+        {
+          "damage60": 1375,
+          "damage3": 260,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 2,
+              "damage": 260,
+              "slot": 4
+            },
+            {
+              "t": 1,
+              "impact": 3.5,
+              "damage": 285,
+              "slot": 6
+            },
+            {
+              "t": 27,
+              "impact": 29.5,
+              "damage": 285,
+              "slot": 6
+            },
+            {
+              "t": 33,
+              "impact": 35,
+              "damage": 260,
+              "slot": 4
+            },
+            {
+              "t": 53,
+              "impact": 55.5,
+              "damage": 285,
+              "slot": 6
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1615,
+          "damage3": 305,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 2,
+              "damage": 305,
+              "slot": 4
+            },
+            {
+              "t": 1,
+              "impact": 3.5,
+              "damage": 335,
+              "slot": 6
+            },
+            {
+              "t": 24,
+              "impact": 26.5,
+              "damage": 335,
+              "slot": 6
+            },
+            {
+              "t": 30,
+              "impact": 32,
+              "damage": 305,
+              "slot": 4
+            },
+            {
+              "t": 47,
+              "impact": 49.5,
+              "damage": 335,
+              "slot": 6
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2205,
+          "damage3": 350,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 2,
+              "damage": 350,
+              "slot": 4
+            },
+            {
+              "t": 1,
+              "impact": 3.5,
+              "damage": 385,
+              "slot": 6
+            },
+            {
+              "t": 21,
+              "impact": 23.5,
+              "damage": 385,
+              "slot": 6
+            },
+            {
+              "t": 27,
+              "impact": 29,
+              "damage": 350,
+              "slot": 4
+            },
+            {
+              "t": 41,
+              "impact": 43.5,
+              "damage": 385,
+              "slot": 6
+            },
+            {
+              "t": 54,
+              "impact": 56,
+              "damage": 350,
+              "slot": 4
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 302,
+          "damage3": 151,
+          "casts": 2,
+          "landed_casts": 2,
+          "events": [
+            {
+              "t": 0,
+              "impact": 2,
+              "damage": 151,
+              "slot": 4
+            },
+            {
+              "t": 36,
+              "impact": 38,
+              "damage": 151,
+              "slot": 4
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 364,
+          "damage3": 182,
+          "casts": 2,
+          "landed_casts": 2,
+          "events": [
+            {
+              "t": 0,
+              "impact": 2,
+              "damage": 182,
+              "slot": 4
+            },
+            {
+              "t": 33,
+              "impact": 35,
+              "damage": 182,
+              "slot": 4
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 428,
+          "damage3": 214,
+          "casts": 2,
+          "landed_casts": 2,
+          "events": [
+            {
+              "t": 0,
+              "impact": 2,
+              "damage": 214,
+              "slot": 4
+            },
+            {
+              "t": 30,
+              "impact": 32,
+              "damage": 214,
+              "slot": 4
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 735,
+          "damage3": 245,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 2,
+              "damage": 245,
+              "slot": 4
+            },
+            {
+              "t": 27,
+              "impact": 29,
+              "damage": 245,
+              "slot": 4
+            },
+            {
+              "t": 54,
+              "impact": 56,
+              "damage": 245,
+              "slot": 4
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "space",
+      "name": "星隙旅法师",
+      "old_count": 6,
+      "new_count": 5,
+      "old_names": [
+        "镜线换位",
+        "禁闪钉"
+      ],
+      "new_names": [
+        "队友换位",
+        "禁闪钉"
+      ],
+      "old": [
+        {
+          "damage60": 900,
+          "damage3": 450,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 220,
+              "slot": 5
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 230,
+              "slot": 7
+            },
+            {
+              "t": 35,
+              "impact": 36,
+              "damage": 220,
+              "slot": 5
+            },
+            {
+              "t": 37,
+              "impact": 37.5,
+              "damage": 230,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1090,
+          "damage3": 545,
+          "casts": 4,
+          "landed_casts": 4,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 265,
+              "slot": 5
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 280,
+              "slot": 7
+            },
+            {
+              "t": 32,
+              "impact": 33,
+              "damage": 265,
+              "slot": 5
+            },
+            {
+              "t": 34,
+              "impact": 34.5,
+              "damage": 280,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1590,
+          "damage3": 640,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 310,
+              "slot": 5
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 330,
+              "slot": 7
+            },
+            {
+              "t": 29,
+              "impact": 30,
+              "damage": 310,
+              "slot": 5
+            },
+            {
+              "t": 31,
+              "impact": 31.5,
+              "damage": 330,
+              "slot": 7
+            },
+            {
+              "t": 58,
+              "impact": 59,
+              "damage": 310,
+              "slot": 5
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2205,
+          "damage3": 735,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 355,
+              "slot": 5
+            },
+            {
+              "t": 1,
+              "impact": 1.5,
+              "damage": 380,
+              "slot": 7
+            },
+            {
+              "t": 26,
+              "impact": 27,
+              "damage": 355,
+              "slot": 5
+            },
+            {
+              "t": 28,
+              "impact": 28.5,
+              "damage": 380,
+              "slot": 7
+            },
+            {
+              "t": 52,
+              "impact": 53,
+              "damage": 355,
+              "slot": 5
+            },
+            {
+              "t": 55,
+              "impact": 55.5,
+              "damage": 380,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 322,
+          "damage3": 161,
+          "casts": 2,
+          "landed_casts": 2,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.5,
+              "damage": 161,
+              "slot": 7
+            },
+            {
+              "t": 36,
+              "impact": 36.5,
+              "damage": 161,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 392,
+          "damage3": 196,
+          "casts": 2,
+          "landed_casts": 2,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.5,
+              "damage": 196,
+              "slot": 7
+            },
+            {
+              "t": 33,
+              "impact": 33.5,
+              "damage": 196,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 462,
+          "damage3": 231,
+          "casts": 2,
+          "landed_casts": 2,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.5,
+              "damage": 231,
+              "slot": 7
+            },
+            {
+              "t": 30,
+              "impact": 30.5,
+              "damage": 231,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 798,
+          "damage3": 266,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.5,
+              "damage": 266,
+              "slot": 7
+            },
+            {
+              "t": 27,
+              "impact": 27.5,
+              "damage": 266,
+              "slot": 7
+            },
+            {
+              "t": 54,
+              "impact": 54.5,
+              "damage": 266,
+              "slot": 7
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "soul",
+      "name": "幽灯引魂者",
+      "old_count": 3,
+      "new_count": 2,
+      "old_names": [
+        "献血游魂",
+        "绊魂带"
+      ],
+      "new_names": [
+        "献血送灯",
+        "绊魂带"
+      ],
+      "old": [
+        {
+          "damage60": 1205,
+          "damage3": 475,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.4,
+              "damage": 255,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 2,
+              "damage": 220,
+              "slot": 6
+            },
+            {
+              "t": 23,
+              "impact": 23.4,
+              "damage": 255,
+              "slot": 2
+            },
+            {
+              "t": 33,
+              "impact": 34,
+              "damage": 220,
+              "slot": 6
+            },
+            {
+              "t": 46,
+              "impact": 46.4,
+              "damage": 255,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1415,
+          "damage3": 560,
+          "casts": 6,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.4,
+              "damage": 295,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 2,
+              "damage": 265,
+              "slot": 6
+            },
+            {
+              "t": 21,
+              "impact": 21.4,
+              "damage": 295,
+              "slot": 2
+            },
+            {
+              "t": 30,
+              "impact": 31,
+              "damage": 265,
+              "slot": 6
+            },
+            {
+              "t": 42,
+              "impact": 42.4,
+              "damage": 295,
+              "slot": 2
+            }
+          ],
+          "pending_events": [
+            {
+              "t": 59,
+              "impact": 60,
+              "damage": 265,
+              "slot": 6
+            }
+          ]
+        },
+        {
+          "damage60": 2270,
+          "damage3": 645,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.4,
+              "damage": 335,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 2,
+              "damage": 310,
+              "slot": 6
+            },
+            {
+              "t": 19,
+              "impact": 19.4,
+              "damage": 335,
+              "slot": 2
+            },
+            {
+              "t": 27,
+              "impact": 28,
+              "damage": 310,
+              "slot": 6
+            },
+            {
+              "t": 38,
+              "impact": 38.4,
+              "damage": 335,
+              "slot": 2
+            },
+            {
+              "t": 53,
+              "impact": 54,
+              "damage": 310,
+              "slot": 6
+            },
+            {
+              "t": 57,
+              "impact": 57.4,
+              "damage": 335,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2565,
+          "damage3": 730,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.4,
+              "damage": 375,
+              "slot": 2
+            },
+            {
+              "t": 1,
+              "impact": 2,
+              "damage": 355,
+              "slot": 6
+            },
+            {
+              "t": 17,
+              "impact": 17.4,
+              "damage": 375,
+              "slot": 2
+            },
+            {
+              "t": 24,
+              "impact": 25,
+              "damage": 355,
+              "slot": 6
+            },
+            {
+              "t": 34,
+              "impact": 34.4,
+              "damage": 375,
+              "slot": 2
+            },
+            {
+              "t": 47,
+              "impact": 48,
+              "damage": 355,
+              "slot": 6
+            },
+            {
+              "t": 51,
+              "impact": 51.4,
+              "damage": 375,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 308,
+          "damage3": 154,
+          "casts": 2,
+          "landed_casts": 2,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 154,
+              "slot": 6
+            },
+            {
+              "t": 32,
+              "impact": 33,
+              "damage": 154,
+              "slot": 6
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 558,
+          "damage3": 186,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 186,
+              "slot": 6
+            },
+            {
+              "t": 29,
+              "impact": 30,
+              "damage": 186,
+              "slot": 6
+            },
+            {
+              "t": 58,
+              "impact": 59,
+              "damage": 186,
+              "slot": 6
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 651,
+          "damage3": 217,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 217,
+              "slot": 6
+            },
+            {
+              "t": 26,
+              "impact": 27,
+              "damage": 217,
+              "slot": 6
+            },
+            {
+              "t": 52,
+              "impact": 53,
+              "damage": 217,
+              "slot": 6
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 747,
+          "damage3": 249,
+          "casts": 3,
+          "landed_casts": 3,
+          "events": [
+            {
+              "t": 0,
+              "impact": 1,
+              "damage": 249,
+              "slot": 6
+            },
+            {
+              "t": 23,
+              "impact": 24,
+              "damage": 249,
+              "slot": 6
+            },
+            {
+              "t": 46,
+              "impact": 47,
+              "damage": 249,
+              "slot": 6
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "poison",
+      "name": "毒雾炼金师",
+      "old_count": 6,
+      "new_count": 5,
+      "old_names": [
+        "绿药针",
+        "紫药瓶"
+      ],
+      "new_names": [
+        "绿药针",
+        "紫药瓶"
+      ],
+      "old": [
+        {
+          "damage60": 1155,
+          "damage3": 385,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 200,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.8,
+              "damage": 185,
+              "slot": 2
+            },
+            {
+              "t": 22,
+              "impact": 22,
+              "damage": 200,
+              "slot": 1
+            },
+            {
+              "t": 28,
+              "impact": 28.8,
+              "damage": 185,
+              "slot": 2
+            },
+            {
+              "t": 44,
+              "impact": 44,
+              "damage": 200,
+              "slot": 1
+            },
+            {
+              "t": 55,
+              "impact": 55.8,
+              "damage": 185,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1410,
+          "damage3": 470,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 245,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.8,
+              "damage": 225,
+              "slot": 2
+            },
+            {
+              "t": 20,
+              "impact": 20,
+              "damage": 245,
+              "slot": 1
+            },
+            {
+              "t": 26,
+              "impact": 26.8,
+              "damage": 225,
+              "slot": 2
+            },
+            {
+              "t": 40,
+              "impact": 40,
+              "damage": 245,
+              "slot": 1
+            },
+            {
+              "t": 51,
+              "impact": 51.8,
+              "damage": 225,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1955,
+          "damage3": 555,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 290,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.8,
+              "damage": 265,
+              "slot": 2
+            },
+            {
+              "t": 18,
+              "impact": 18,
+              "damage": 290,
+              "slot": 1
+            },
+            {
+              "t": 24,
+              "impact": 24.8,
+              "damage": 265,
+              "slot": 2
+            },
+            {
+              "t": 36,
+              "impact": 36,
+              "damage": 290,
+              "slot": 1
+            },
+            {
+              "t": 47,
+              "impact": 47.8,
+              "damage": 265,
+              "slot": 2
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 290,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2255,
+          "damage3": 640,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 335,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.8,
+              "damage": 305,
+              "slot": 2
+            },
+            {
+              "t": 16,
+              "impact": 16,
+              "damage": 335,
+              "slot": 1
+            },
+            {
+              "t": 22,
+              "impact": 22.8,
+              "damage": 305,
+              "slot": 2
+            },
+            {
+              "t": 32,
+              "impact": 32,
+              "damage": 335,
+              "slot": 1
+            },
+            {
+              "t": 43,
+              "impact": 43.8,
+              "damage": 305,
+              "slot": 2
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 335,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 810,
+          "damage3": 270,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 140,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.8,
+              "damage": 130,
+              "slot": 2
+            },
+            {
+              "t": 22,
+              "impact": 22,
+              "damage": 140,
+              "slot": 1
+            },
+            {
+              "t": 28,
+              "impact": 28.8,
+              "damage": 130,
+              "slot": 2
+            },
+            {
+              "t": 44,
+              "impact": 44,
+              "damage": 140,
+              "slot": 1
+            },
+            {
+              "t": 55,
+              "impact": 55.8,
+              "damage": 130,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 990,
+          "damage3": 330,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 172,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.8,
+              "damage": 158,
+              "slot": 2
+            },
+            {
+              "t": 20,
+              "impact": 20,
+              "damage": 172,
+              "slot": 1
+            },
+            {
+              "t": 26,
+              "impact": 26.8,
+              "damage": 158,
+              "slot": 2
+            },
+            {
+              "t": 40,
+              "impact": 40,
+              "damage": 172,
+              "slot": 1
+            },
+            {
+              "t": 51,
+              "impact": 51.8,
+              "damage": 158,
+              "slot": 2
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1370,
+          "damage3": 389,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 203,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.8,
+              "damage": 186,
+              "slot": 2
+            },
+            {
+              "t": 18,
+              "impact": 18,
+              "damage": 203,
+              "slot": 1
+            },
+            {
+              "t": 24,
+              "impact": 24.8,
+              "damage": 186,
+              "slot": 2
+            },
+            {
+              "t": 36,
+              "impact": 36,
+              "damage": 203,
+              "slot": 1
+            },
+            {
+              "t": 47,
+              "impact": 47.8,
+              "damage": 186,
+              "slot": 2
+            },
+            {
+              "t": 54,
+              "impact": 54,
+              "damage": 203,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1582,
+          "damage3": 449,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0,
+              "damage": 235,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 1.8,
+              "damage": 214,
+              "slot": 2
+            },
+            {
+              "t": 16,
+              "impact": 16,
+              "damage": 235,
+              "slot": 1
+            },
+            {
+              "t": 22,
+              "impact": 22.8,
+              "damage": 214,
+              "slot": 2
+            },
+            {
+              "t": 32,
+              "impact": 32,
+              "damage": 235,
+              "slot": 1
+            },
+            {
+              "t": 43,
+              "impact": 43.8,
+              "damage": 214,
+              "slot": 2
+            },
+            {
+              "t": 48,
+              "impact": 48,
+              "damage": 235,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    },
+    {
+      "element": "gold",
+      "name": "鎏金锤骑",
+      "old_count": 5,
+      "new_count": 4,
+      "old_names": [
+        "铸币锤",
+        "金线回扫"
+      ],
+      "new_names": [
+        "铸币锤",
+        "金线回扫"
+      ],
+      "old": [
+        {
+          "damage60": 1105,
+          "damage3": 215,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 215,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 3,
+              "damage": 230,
+              "slot": 6
+            },
+            {
+              "t": 23,
+              "impact": 23.3,
+              "damage": 215,
+              "slot": 1
+            },
+            {
+              "t": 32,
+              "impact": 34,
+              "damage": 230,
+              "slot": 6
+            },
+            {
+              "t": 46,
+              "impact": 46.3,
+              "damage": 215,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1620,
+          "damage3": 260,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 260,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 3,
+              "damage": 280,
+              "slot": 6
+            },
+            {
+              "t": 21,
+              "impact": 21.3,
+              "damage": 260,
+              "slot": 1
+            },
+            {
+              "t": 29,
+              "impact": 31,
+              "damage": 280,
+              "slot": 6
+            },
+            {
+              "t": 42,
+              "impact": 42.3,
+              "damage": 260,
+              "slot": 1
+            },
+            {
+              "t": 57,
+              "impact": 59,
+              "damage": 280,
+              "slot": 6
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2210,
+          "damage3": 305,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 305,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 3,
+              "damage": 330,
+              "slot": 6
+            },
+            {
+              "t": 19,
+              "impact": 19.3,
+              "damage": 305,
+              "slot": 1
+            },
+            {
+              "t": 26,
+              "impact": 28,
+              "damage": 330,
+              "slot": 6
+            },
+            {
+              "t": 38,
+              "impact": 38.3,
+              "damage": 305,
+              "slot": 1
+            },
+            {
+              "t": 51,
+              "impact": 53,
+              "damage": 330,
+              "slot": 6
+            },
+            {
+              "t": 57,
+              "impact": 57.3,
+              "damage": 305,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 2540,
+          "damage3": 350,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 350,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 3,
+              "damage": 380,
+              "slot": 6
+            },
+            {
+              "t": 17,
+              "impact": 17.3,
+              "damage": 350,
+              "slot": 1
+            },
+            {
+              "t": 23,
+              "impact": 25,
+              "damage": 380,
+              "slot": 6
+            },
+            {
+              "t": 34,
+              "impact": 34.3,
+              "damage": 350,
+              "slot": 1
+            },
+            {
+              "t": 45,
+              "impact": 47,
+              "damage": 380,
+              "slot": 6
+            },
+            {
+              "t": 51,
+              "impact": 51.3,
+              "damage": 350,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        }
+      ],
+      "new": [
+        {
+          "damage60": 775,
+          "damage3": 151,
+          "casts": 5,
+          "landed_casts": 5,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 151,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 3,
+              "damage": 161,
+              "slot": 6
+            },
+            {
+              "t": 23,
+              "impact": 23.3,
+              "damage": 151,
+              "slot": 1
+            },
+            {
+              "t": 32,
+              "impact": 34,
+              "damage": 161,
+              "slot": 6
+            },
+            {
+              "t": 46,
+              "impact": 46.3,
+              "damage": 151,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1134,
+          "damage3": 182,
+          "casts": 6,
+          "landed_casts": 6,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 182,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 3,
+              "damage": 196,
+              "slot": 6
+            },
+            {
+              "t": 21,
+              "impact": 21.3,
+              "damage": 182,
+              "slot": 1
+            },
+            {
+              "t": 29,
+              "impact": 31,
+              "damage": 196,
+              "slot": 6
+            },
+            {
+              "t": 42,
+              "impact": 42.3,
+              "damage": 182,
+              "slot": 1
+            },
+            {
+              "t": 57,
+              "impact": 59,
+              "damage": 196,
+              "slot": 6
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1549,
+          "damage3": 214,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 214,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 3,
+              "damage": 231,
+              "slot": 6
+            },
+            {
+              "t": 19,
+              "impact": 19.3,
+              "damage": 214,
+              "slot": 1
+            },
+            {
+              "t": 26,
+              "impact": 28,
+              "damage": 231,
+              "slot": 6
+            },
+            {
+              "t": 38,
+              "impact": 38.3,
+              "damage": 214,
+              "slot": 1
+            },
+            {
+              "t": 51,
+              "impact": 53,
+              "damage": 231,
+              "slot": 6
+            },
+            {
+              "t": 57,
+              "impact": 57.3,
+              "damage": 214,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        },
+        {
+          "damage60": 1778,
+          "damage3": 245,
+          "casts": 7,
+          "landed_casts": 7,
+          "events": [
+            {
+              "t": 0,
+              "impact": 0.3,
+              "damage": 245,
+              "slot": 1
+            },
+            {
+              "t": 1,
+              "impact": 3,
+              "damage": 266,
+              "slot": 6
+            },
+            {
+              "t": 17,
+              "impact": 17.3,
+              "damage": 245,
+              "slot": 1
+            },
+            {
+              "t": 23,
+              "impact": 25,
+              "damage": 266,
+              "slot": 6
+            },
+            {
+              "t": 34,
+              "impact": 34.3,
+              "damage": 245,
+              "slot": 1
+            },
+            {
+              "t": 45,
+              "impact": 47,
+              "damage": 266,
+              "slot": 6
+            },
+            {
+              "t": 51,
+              "impact": 51.3,
+              "damage": 245,
+              "slot": 1
+            }
+          ],
+          "pending_events": []
+        }
+      ]
+    }
+  ],
+  "pool": {
+    "fire": [
+      [
+        1,
+        0
+      ],
+      [
+        3,
+        0.4
+      ]
+    ],
+    "ice": [
+      [
+        1,
+        0.3
+      ],
+      [
+        5,
+        0
+      ]
+    ],
+    "lightning": [
+      [
+        1,
+        0
+      ],
+      [
+        7,
+        0.2
+      ]
+    ],
+    "wind": [
+      [
+        2,
+        0
+      ],
+      [
+        4,
+        0.5
+      ]
+    ],
+    "water": [
+      [
+        2,
+        0
+      ],
+      [
+        3,
+        0.2
+      ]
+    ],
+    "shadow": [
+      [
+        2,
+        0.7
+      ],
+      [
+        7,
+        2.5
+      ]
+    ],
+    "beacon": [
+      [
+        5,
+        0
+      ],
+      [
+        7,
+        0.2
+      ]
+    ],
+    "rock": [
+      [
+        3,
+        0.8
+      ],
+      [
+        8,
+        1.5
+      ]
+    ],
+    "sand": [
+      [
+        3,
+        0
+      ],
+      [
+        6,
+        0.5
+      ]
+    ],
+    "forest": [
+      [
+        3,
+        1
+      ],
+      [
+        7,
+        3
+      ]
+    ],
+    "time": [
+      [
+        4,
+        2
+      ],
+      [
+        6,
+        2.5
+      ]
+    ],
+    "space": [
+      [
+        5,
+        1
+      ],
+      [
+        7,
+        0.5
+      ]
+    ],
+    "soul": [
+      [
+        2,
+        0.4
+      ],
+      [
+        6,
+        1
+      ]
+    ],
+    "poison": [
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0.8
+      ]
+    ],
+    "gold": [
+      [
+        1,
+        0.3
+      ],
+      [
+        6,
+        2
+      ]
+    ]
+  },
+  "legend": {
+    "title": "同一对技能的单目标命中对照",
+    "roster": "15 个不同角色任选 3 个，同一角色不重复，共 455 个等权阵容。每个阵容分别在技能同为 1、2、3、4 级时测算。",
+    "target": "每名角色单独攻击无盾、无减伤且生命不耗尽的训练靶。靶按该元素列出的动作配合。三人结果相加，不假定同一个敌人同时按三套脚本行动。",
+    "inputs": "从所有技能可用的第 0 秒开始，每人每个整数秒最多新开一招；同招的选向或收翼算这一次施放的一部分。先看所列第一槽，再看第二槽，只有可伤敌且冷却已好的技能才施放。冷却从按键时刻起算，辅助重做后留下的时间不另换其他六招。",
+    "impact": "预警、记录及计时结束后才记命中；图鉴未指定飞行时间、收翼位置或诱发动作时，取列表内给定的示例延时。零延时表示贴近即中。下表的延时按秒计。",
+    "windows": "开场伤害是从 0 秒到未满 3 秒实际命中的总量；60 秒总量也不含恰在 60 秒的命中。每秒伤害用 60 秒总量除以 60。先逐队求值，再取 455 个结果的第 228 位。",
+    "scope": "不计普攻、其他技能、多目标溅射、控制收益、治疗或队伍配合。这是一套固定出招的对照，不能用来预测排位胜率、最佳连招、最强连续三秒或真实击杀时间。",
+    "events": "casts 统计 60 秒内的出手；landed_casts 与 events 统计 60 秒内命中；pending_events 记录已经出手但命中时间在 60 秒及之后的动作。",
+    "opening_window_s": [
+      0,
+      3
+    ],
+    "fight_window_s": [
+      0,
+      60
+    ],
+    "end_exclusive": true,
+    "conditions": {
+      "fire": "铆钉命中前方第一个敌人。旧版拖火冲刺从靶旁掠过，靶接触熔痕一次；新版同槽为辅助。",
+      "ice": "冰舟撞到假人后会在它脚下铺冰。假人每次在破冰前横移至扇内的无冰格，因此破冰只取基础段。不会把脚下碎冰的附伤悄悄计入。",
+      "lightning": "正极钉直击，旧版接力火花把靶作为首个目标。弹跳给其他人的伤害不计。",
+      "wind": "用开局风向，弯箭沿顺风发射。旧版侧滑在 0.5 秒时主动收翼，扫中落地处 2 格内的假人。",
+      "water": "水锤每次都点射，不花潮量、不穿透。旧版浮标只计出程第一人。回收资源不作为额外伤害。",
+      "shadow": "靶在刺客落地前保持背向，吃完整背刺。旧快门在 1 秒时记录，靶停在剪影上，再过 1.5 秒影刃才命中。",
+      "beacon": "光箭不经过己方灯或镜。旧棱光以假人为第一个敌方落点，只计首段，不算之后的跳跃。",
+      "rock": "假人按测试动作在裂缝张开时跨缝一次；断层合拢前留在中央带。自行绕开裂缝或断层的对手不会这样受伤。",
+      "sand": "砂弹打第一人，不需要开局砂量。旧版训练靶在沙脊出现 0.5 秒时从高处滑下，新版在同一时刻越过沙脊顶线，被滑送到箭头所指一侧。两次都没有踩到砂藏。",
+      "forest": "只计苍耳第一次扎入。靶在花粉的 3 秒内不经过任何幼苗，只受基础花粉伤害。",
+      "time": "假人留在闹钟圈里直到响铃。旧版脚印录满 2.5 秒时，假人正在第一段脚印上，只结算一次。",
+      "space": "旧镜线一秒后结算，假人不跨轴。在每次禁闪钉附上 0.5 秒后，假人主动冲刺一次；若选择步行就不会触发钉伤。",
+      "soul": "旧版献血游魂从满生命开始，每次最多付 90 点、保留 1 点，没有外来伤害和治疗。靶不击散游魂，碰到魂带后在接触点 3 格内再留 1 秒。",
+      "poison": "针打中第一人，靶在落点里等到紫瓶破碎。只演示上药的两次直接命中，不加入其他技能的药色消耗或连环爆炸。",
+      "gold": "锤砸中指定敌人，金线让 2 秒计时走完。即使已经赚到筹码也不花币提前扫线。"
+    }
+  },
+  "samples": 455,
+  "ranks": [
+    {
+      "old": {
+        "median_dps": 47.25,
+        "median_3s": 1000
+      },
+      "new": {
+        "median_dps": 24.33,
+        "median_3s": 523
+      }
+    },
+    {
+      "old": {
+        "median_dps": 62.75,
+        "median_3s": 1235
+      },
+      "new": {
+        "median_dps": 32.52,
+        "median_3s": 656
+      }
+    },
+    {
+      "old": {
+        "median_dps": 87.75,
+        "median_3s": 1502
+      },
+      "new": {
+        "median_dps": 43.87,
+        "median_3s": 789
+      }
+    },
+    {
+      "old": {
+        "median_dps": 113.0,
+        "median_3s": 1785
+      },
+      "new": {
+        "median_dps": 56.72,
+        "median_3s": 928
+      }
+    }
+  ]
+}

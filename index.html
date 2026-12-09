@@ -248,11 +248,13 @@
                 throw new Error("flist.json lists no files");
             }
             const requiredBytes = Number(manifest.requiredBytes || 0);
+            const externalBytes = Number(manifest.externalBytes || 0);
             const progressBytes = Math.max(requiredBytes, 1);
             console_.line(
                 "cache",
                 'manifest "' + (manifest.this?.name ?? "?") + '" · ' +
-                manifestFiles.length + " files · " + fmtBytes(requiredBytes),
+                manifestFiles.length + " files · " + fmtBytes(requiredBytes) +
+                (externalBytes > 0 ? " (" + fmtBytes(externalBytes) + " on CDN)" : ""),
             );
             console_.overall(0, requiredBytes);
 
@@ -310,7 +312,8 @@
             // A manifest with ~1100 sprite files cannot use the one-at-a-time
             // animated loop: every task also waits MIN_TASK_MS before it closes.
             // Above this threshold the download/verify phases switch to a
-            // bounded pool with aggregate logging instead of per-file lines.
+            // bounded pool that still logs one start and one store line per
+            // file, just without the bracket animation.
             const BULK_LIMIT = 48;
             const BULK_CONCURRENCY = 12;
 
@@ -444,15 +447,17 @@
                     const alreadyOk = cached && !needsContentTypeRepair(file, cached) &&
                         (!expectedHash || await hashResponse(cached.clone()) === expectedHash);
                     if (alreadyOk) return;
+                    // Bulk mode still lists every file: the animated begin() row
+                    // can only follow one task at a time, so the pool emits a
+                    // plain start line and a "store" line (hash + size) on land.
+                    if (bulk) console_.line("fetch", file.source);
 
                     let verified = false;
                     let actualHash = "missing";
                     let lastError = "download failed";
                     for (let attempt = 1; attempt <= 3 && !verified; attempt += 1) {
-                        // In bulk mode only failures reach the log; the rest is
-                        // summarised every 50 files.
                         const task = bulk
-                            ? { progress() {}, async end(kind, text) { if (kind !== "store") console_.line(kind, text); } }
+                            ? { progress() {}, async end(kind, text) { console_.line(kind, text); } }
                             : console_.begin("fetch", file.source);
                         try {
                             const downloaded = await downloadWithProgress(file, index, bytesRef, task);
@@ -480,14 +485,11 @@
                     }
                     cachedBytes = bytesRef.value;
                     finished += 1;
-                    if (bulk && (finished % 50 === 0 || finished === files.length)) {
-                        console_.line("fetch", "downloaded " + finished + "/" + files.length + "  " + fmtBytes(bytesRef.value));
-                    }
                     console_.overall(bytesRef.value, progressBytes);
                 }
 
                 if (bulk) {
-                    console_.line("dim", "large manifest: " + files.length + " files, " + BULK_CONCURRENCY + " parallel downloads");
+                    console_.line("dim", "large manifest: " + files.length + " files · " + BULK_CONCURRENCY + " parallel · one line per file");
                     await inBatches(files, BULK_CONCURRENCY, downloadFile);
                 } else {
                     for (let index = 0; index < files.length; index += 1) {

@@ -1,4 +1,6 @@
-v7.0-TEXTURE-BIG-UPDATE
+v8.0-SKILLBOUND-2.0
+https://assets.r2.syntropica.top/globe.webp
+https://assets.r2.syntropica.top/logo/white.blank.svg
 /
 /battle.html
 /dashboard.html
@@ -22,8 +24,6 @@ v7.0-TEXTURE-BIG-UPDATE
 /pwa/icons/192.png
 /pwa/icons/512.png
 /pwa/manifest.json
-https://assets.r2.syntropica.top/globe.webp
-https://assets.r2.syntropica.top/logo/white.blank.svg
 /assets/battle.css
 /assets/dashboard.css
 /assets/global.css
@@ -1146,3 +1146,16 @@ https://assets.r2.syntropica.top/logo/white.blank.svg
 /champions/wind_archer/icons/whistle_stake_lv2.webp
 /champions/wind_archer/icons/whistle_stake_lv3.webp
 /champions/wind_archer/icons/whistle_stake_lv4.webp
+/hud/atlas.webp
+/hud/icons/coin.webp
+/hud/icons/fire-seed.webp
+/hud/icons/poison-green.webp
+/hud/icons/poison-purple.webp
+/hud/icons/pole-minus.webp
+/hud/icons/pole-plus.webp
+/hud/icons/sand-off.webp
+/hud/icons/sand-on.webp
+/hud/icons/sapling.webp
+/hud/icons/seedling.webp
+/hud/icons/tide-off.webp
+/hud/icons/tide-on.webp

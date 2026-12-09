@@ -25,6 +25,36 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const EXTERNAL = /^https?:\/\//i;
+/** HEAD requests must not stall the build when the CDN is unreachable. */
+const EXTERNAL_SIZE_TIMEOUT_MS = 5000;
+
+/**
+ * Ask the CDN how large an external asset is.
+ *
+ * External files are downloaded by the bootstrap page like any local file, so
+ * their bytes belong in `requiredBytes`; without this the boot screen reports a
+ * package smaller than what it actually fetches. An unreachable CDN degrades to
+ * a recorded size of 0 instead of failing the build.
+ *
+ * @param {string} url
+ * @returns {Promise<number>}
+ */
+async function fetchExternalSize(url) {
+  try {
+    const response = await fetch(url, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(EXTERNAL_SIZE_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const length = Number(response.headers.get("content-length"));
+    return Number.isFinite(length) && length >= 0 ? length : 0;
+  } catch (error) {
+    console.warn(
+      `flist: could not size ${url} (${error.message}), counting 0 bytes`,
+    );
+    return 0;
+  }
+}
 
 /**
  * @param {string} root Repository root.
@@ -62,9 +92,13 @@ export async function generateManifest({ distDir, list }) {
   const algorithm = "SHA256";
   const files = [];
   let requiredBytes = 0;
+  let externalBytes = 0;
 
   for (const source of list.entries) {
     if (EXTERNAL.test(source)) {
+      const size = await fetchExternalSize(source);
+      externalBytes += size;
+      requiredBytes += size;
       files.push({ source, hash: "" });
       continue;
     }
@@ -83,8 +117,9 @@ export async function generateManifest({ distDir, list }) {
       source,
       hash: createHash(algorithm.toLowerCase()).update(bytes).digest("hex"),
     });
-    // The "/" alias points at index.html, which is already counted separately.
-    if (source !== "/") requiredBytes += bytes.byteLength;
+    // "/" and "/index.html" are cached under different keys, so both copies are
+    // really downloaded: count every entry to keep the total honest.
+    requiredBytes += bytes.byteLength;
   }
 
   if (files.length === 0) {
@@ -100,6 +135,7 @@ export async function generateManifest({ distDir, list }) {
     this: { name: list.name, id: 0 },
     lastRequiredUpdate: 0,
     requiredBytes,
+    externalBytes,
     files,
   };
 }

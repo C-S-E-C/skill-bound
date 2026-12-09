@@ -75,9 +75,17 @@ https://assets.r2.syntropica.top/logo/white.black.svg
 
 - a line starting with `/` is a deployment path, resolved inside `dist/`;
 - a line starting with `http://` or `https://` is carried into the manifest
-  without a hash (it is fetched from a CDN at runtime);
+  without a hash (it is fetched from a CDN at runtime); the build sends it a
+  `HEAD` request to measure its size, so it counts toward `requiredBytes`;
 - blank lines and `#` comments are ignored;
 - the order is preserved in `flist.json`.
+
+`requiredBytes` is the byte total the boot screen shows and the progress bar
+divides by. It sums every local entry measured from `dist/` — `/` and
+`/index.html` are cached under different keys, so both are counted — plus the
+CDN size of every external URL (`externalBytes` records that part). External
+files are downloaded like any other, so leaving them out used to make the
+displayed package smaller than what the browser actually fetched.
 
 Nothing is included implicitly — if a file is not in `flist.txt` it is not
 precached, so the app will need the network for it.

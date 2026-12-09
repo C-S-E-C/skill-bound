@@ -290,11 +290,12 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 | `public/dynamic.json` | 运行时配置（汇率、服务器地址、缓存版本号）。 |
 | `public/maps/*.map` | 地图，纯文本按行字符：`A` 地面、`G` 草丛、`W` 水、`B` 阻挡。100 行 × 100 字符，行宽必须一致；作者附在末尾的署名行（`MAP BY ...`）按元数据忽略，不会变成第 101 行。 |
 | `public/maps/index.json` | 地图索引。 |
-| `public/data/skill-catalog.json` | **角色技能表（唯一来源）**：15 角色 × 8 技能，每个技能四级数值、冷却、范围、`shape`、`blend`、是否终极技，以及角色生命/移速。 |
+| `public/data/skill-catalog.json` | **角色技能表（唯一来源）**：15 角色 × 8 技能（`slot` 1–8，8 号为终极技），每个技能四级数值、冷却、范围、`shape`、`blend`、`mechanics`/`details`/`audit`/`growth`/`terrain`/`team_*`，以及角色生命/移速/`glossary`。2.0 起用 `slot` 取代旧 `ultimate` 字段。 |
 | `public/data/skills.json` | 旧版"15 元素 × 5 技能"设计表（来自 `玩法.md`），保留作设计参考，**不再是角色技能来源**。 |
-| `public/champions/` | 15 个角色素材包，全部**无损 WebP**：`<id>/character/{walk.webp,idle/*.webp}`、`icons/` 32 张、`fx/` 32 张、`champion.json`；`index.json` 是选人顺序。每个角色 74 个文件，共 1110 个（784KB）。格式见 [change_effects.md](change_effects.md)。 |
+| `public/champions/` | 15 个角色素材包，全部**无损 WebP**：`<id>/character/{walk.webp,idle/*.webp}`、`icons/` 32 张、`fx/` 32 张、`champion.json`；`index.json` 是选人顺序。每个角色 74 个文件，共 1110 个（749KB）。格式见 [change_effects.md](change_effects.md)。 |
 | `preview.html`（根目录） | 图鉴：切角色/技能、对比四级、范围标尺、反复看特效。开发工具，双击打开，不参与构建。 |
-| `design/` | 出包说明与出包校验记录（`README.txt` / `validation.txt`）。 |
+| `public/hud/` | 局内状态 HUD：`atlas.webp`+`atlas.json`（96×32，12 帧）、`icons/` 12 张 16×16 无损 WebP、`hud.json` 配置、`hud-view.js` / `resources.js` / `world.js` / `hud.css`（以 `<script>` 方式加载，挂到 `window.HudResources` / `HudWorld` / `HudView`）。 |
+| `design/` | 出包说明与设计数据：`README.txt` / `validation.txt` / `skill-catalog.json`（源）/ `hud.json` / `terrain-rules.json` / `art-review.json` / `team-balance.json`。 |
 | `scripts/check-champion.mjs` | 素材包校验器：PNG 走逐格像素检查（空帧/安全边/步态/八边形/强度曲线），WebP 走尺寸/格式/结构检查；两种模式都校验 catalog 字段。 |
 | `scripts/png-to-webp.py` | 把角色贴图无损转成 WebP（逐像素比对），供交付时转码。 |
 | `public/lang/*.css` | 每个语言一份样式表，由 `translate.js` 按需注入，不是 JS 文案表。 |

@@ -18,6 +18,9 @@
     "decoy_swap": {
       "blend": "normal"
     },
+    "still_shutter": {
+      "blend": "normal"
+    },
     "last_double": {
       "blend": "normal"
     }
