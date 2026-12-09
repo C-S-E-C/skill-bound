@@ -260,7 +260,7 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 - 特效层是空的，`renderEffects` 一类的统计占位已随旧渲染器一起删除。
 - `Movement` 之外的战斗逻辑（伤害、血量结算）没有实现。
 
-所以现在的对战页实际能跑的是"移动 + 同步 + 校验"，不是完整的战斗。
+所以现在的对战页实际能跑的是"选角 + 移动 + 同步 + 校验"，不是完整的战斗。
 
 ### `pair.js`：匹配
 
@@ -281,6 +281,28 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 `scanPeerIds()` 扫描附近 peer（`PUBLIC_SCAN_RADIUS = 256`）→ 用 `PacketType.RPC_REQUEST`
 发配对请求 → 收集应答生成房间 → `StartBattle` 时跳到
 `battle.html?matchId=…`。队伍分配走 `assignRandomTeams()`。
+
+### 选角阶段（pick）
+
+配对完成、全员 WebRTC 通道就绪之后，先进入**选角**，确认完才进 3-2-1 倒计时。
+选角是 `battle.html` 里的浮层，不新开页面——省掉第二次 WebRTC 握手。
+
+- **协议**（`src/battle/champion-pick.js`，走既有 battle DataChannel）：
+  `champion_pick`（选人）、`champion_confirm`（确认）、`champion_sync`（快照，发给新连上的 peer）、
+  `champion_start`（全员确认后由首个完成的客户端广播）。
+- **规则**：同一角色只能一人持有；未确认的选人冲突按 **peerId 小者胜**，
+  两端用同一规则收敛，不依赖到达顺序；已确认的选人锁定，不会被抢；
+  本地被抢会清空选择并提示重选。`isComplete()` = 每个 peer 都选了且都确认了。
+- **状态机**：见 `src/battle/champion-pick.js`（`selectLocal` / `confirmLocal` / `applyRemotePick` /
+  `applySnapshot` / `finish`），纯逻辑、无 DOM，`scripts/selftest-champion-pick.mjs` 覆盖 8 个场景。
+- **接线**（`src/js/battle.js`）：`beginChampionPick()` 在 `finishNetHandoff()` 与无对端回退两处触发；
+  拉 `/data/skill-catalog.json` 后建 `championPickState.machine`，卡片可选/确认；
+  收到全员完成（自己判定或 `champion_start`）后把 peerId 映射成 playerId 写入 `championByPlayer`，
+  再广播 `game_start` 并开始倒计时。
+- **技能跟随角色**：`renderSkillSlots()` 用 `champions/<id>/icons/<skill>_lv1.webp` 填 8 格技能栏
+  （槽位就是 catalog 的 `slot` 1–8，8 号为终极技）。掉/捡技能机制已移除，等级从 Lv.1 起。
+- **角色贴图**：`src/battle/view.js` 读 `champions/<id>/character/walk.webp`（4 列 × 8 行 × 64px，
+  行序 N/NE/E/SE/S/SW/W/NW），按移动方向选行、110ms 循环 4 帧，停下用首帧；加载失败保留原圆形。
 
 ## 数据文件
 

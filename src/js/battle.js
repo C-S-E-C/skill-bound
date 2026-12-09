@@ -5,6 +5,13 @@
    ============================================ */
 
 import { createBattleEngine } from "../battle/engine.js";
+import { createChampionPick, PICK_MESSAGE_TYPES } from "../battle/champion-pick.js";
+import {
+    championById,
+    championPortraitUrl,
+    championSkillIconUrl,
+    loadChampionCatalog,
+} from "../battle/champions.js";
 
 let TILE_SIZE = 32;
 const DEFAULT_MAP = "air.map";
@@ -141,24 +148,43 @@ const dom = {
     countdown: null,
     selfName: null,
     inventory: null,
-    inventoryPageButton: null,
     gamepadPicker: null,
+    championLabel: null,
+    pickScreen: null,
+    pickGrid: null,
+    pickRoster: null,
+    pickConfirm: null,
+    pickHint: null,
 };
 
 const inventoryState = {
-    page: 0,
-    hideTimer: null,
     slotKeys: new Map([
         ["i", 1], ["o", 2], ["p", 3], ["l", 4],
         [",", 5], ["m", 6], ["n", 7], ["j", 8],
     ]),
 };
 
+/**
+ * Champion pick phase. It starts after the WebRTC handoff and before the 3-2-1
+ * countdown: every player picks one champion, a champion can only be held by
+ * one player, and the battle only starts once everyone confirmed. The network
+ * side of it lives in src/battle/champion-pick.js.
+ */
+const championPickState = {
+    active: false,
+    pending: false,
+    catalog: [],
+    machine: null,
+    roster: new Map(), // peerId -> { name, team, playerId }
+    buildTimer: null,
+};
+/** playerId -> championId, kept across roster snapshots. */
+const championByPlayer = new Map();
+
 const gamepadState = {
     leftX: 0,
     leftY: 0,
     rightSlot: null,
-    pageButtonPressed: false,
     selectedIndex: null,
 };
 const GAMEPAD_DEADZONE = 0.22;
@@ -236,8 +262,13 @@ function cacheDom() {
     dom.countdown = document.getElementById("countdown");
     dom.selfName = document.getElementById("self-name");
     dom.inventory = document.getElementById("inventory");
-    dom.inventoryPageButton = document.getElementById("inventory-page-button");
     dom.gamepadPicker = document.getElementById("gamepad-picker");
+    dom.championLabel = document.getElementById("champion-label");
+    dom.pickScreen = document.getElementById("pick-screen");
+    dom.pickGrid = document.getElementById("pick-grid");
+    dom.pickRoster = document.getElementById("pick-roster");
+    dom.pickConfirm = document.getElementById("pick-confirm");
+    dom.pickHint = document.getElementById("pick-hint");
 }
 
 /** The local player is drawn by PixiJS now; the DOM label is optional. */
@@ -354,9 +385,9 @@ function refreshGamepadPicker() {
 }
 
 function bindInventoryEvents() {
+    dom.pickConfirm?.addEventListener("click", onPickConfirm);
     if (!dom.inventory) return;
 
-    dom.inventoryPageButton?.addEventListener("click", () => cycleInventoryPage());
     dom.inventory.querySelectorAll(".inventory-slot").forEach((slot) => {
         slot.addEventListener("click", () => selectInventorySlot(Number(slot.dataset.slot)));
     });
@@ -369,26 +400,11 @@ function bindInventoryEvents() {
 
 function handleInventoryKey(event) {
     const key = event.key.toLowerCase();
-    if (key === "k") {
-        event.preventDefault();
-        cycleInventoryPage();
-        return true;
-    }
     const slot = inventoryState.slotKeys.get(key);
     if (!slot) return false;
     event.preventDefault();
     selectInventorySlot(slot);
     return true;
-}
-
-function cycleInventoryPage() {
-    inventoryState.page = inventoryState.page === 0 ? 1 : 0;
-    dom.inventory?.querySelectorAll(".inventory-page").forEach((page) => {
-        page.classList.toggle("is-active", Number(page.dataset.page) === inventoryState.page);
-    });
-    const pageNumber = dom.inventoryPageButton?.querySelector(".inventory-page-number");
-    if (pageNumber) pageNumber.textContent = String(inventoryState.page + 1);
-    showInventory();
 }
 
 function selectInventorySlot(slotNumber, source = "Keyboard") {
@@ -397,22 +413,17 @@ function selectInventorySlot(slotNumber, source = "Keyboard") {
     dom.inventory?.querySelectorAll(".inventory-slot").forEach((slot) => {
         slot.classList.toggle(
             "is-gamepad-selected",
-            Number(slot.dataset.slot) === slotNumber &&
-            Number(slot.closest(".inventory-page")?.dataset.page) === inventoryState.page,
+            Number(slot.dataset.slot) === slotNumber,
         );
     });
     showInventory();
 }
 
+/** The skill bar is permanent now: slots belong to the champion, not pickups. */
 function showInventory() {
     if (!dom.inventory) return;
     dom.inventory.classList.add("is-visible");
     dom.inventory.setAttribute("aria-hidden", "false");
-    clearTimeout(inventoryState.hideTimer);
-    inventoryState.hideTimer = setTimeout(() => {
-        dom.inventory.classList.remove("is-visible");
-        dom.inventory.setAttribute("aria-hidden", "true");
-    }, 1800);
 }
 
 async function connectBattleWebRTC() {
@@ -489,9 +500,8 @@ async function connectBattleWebRTC() {
     const outgoingPeerIds = rtcExpectedPeerIds.filter((peerId) => localPeerId < peerId);
     if (!rtcExpectedPeerIds.length) {
         rtcReady = true;
-        setStatus("Ready. Starting...");
-        applyInitialPlayers();
-        beginAutomaticStart();
+        setStatus("Pick your champion");
+        beginChampionPick();
         return;
     }
 
@@ -512,6 +522,322 @@ async function connectBattleWebRTC() {
     setStatus(`WebRTC mesh ${outgoingPeerIds.length} outgoing / ${rtcExpectedPeerIds.length} peers`);
     finishNetHandoff();
     applyInitialPlayers();
+}
+
+
+/* ---------------------------------------------------------------
+   Champion pick phase: after the WebRTC handoff, before the countdown.
+   The reconciliation rules live in src/battle/champion-pick.js; this block
+   is the UI + network glue: one pick per player, no duplicates, and every
+   player has to confirm before the battle countdown starts.
+   --------------------------------------------------------------- */
+
+function pickLocalPeerId() {
+    try {
+        return Number(net.status().localPeerId) || 0;
+    } catch (_) {
+        return 0;
+    }
+}
+
+function pickRoster() {
+    const roster = new Map();
+    (Array.isArray(battlePlayers) ? battlePlayers : []).forEach((player) => {
+        const peerId = Number(player?.peerId);
+        if (!peerId) return;
+        roster.set(peerId, {
+            name: String(player.name || player.id || `Player ${peerId}`),
+            team: player.team === "B" ? "B" : "A",
+            playerId: String(player.id || player.name || peerId),
+        });
+    });
+    return roster;
+}
+
+/**
+ * Fills the eight skill slots with the local player's champion kit. Skill
+ * levels start at 1; with pickups gone the bar only reflects the champion.
+ */
+function renderSkillSlots(championId) {
+    if (!dom.inventory) return;
+    const champion = championById(championPickState.catalog, championId);
+    const skills = new Map((champion?.skills || []).map((skill) => [Number(skill.slot), skill]));
+    dom.inventory.querySelectorAll(".inventory-slot").forEach((button) => {
+        const slot = Number(button.dataset.slot || 0);
+        const skill = skills.get(slot);
+        button.classList.toggle("has-icon", Boolean(skill));
+        button.classList.toggle("is-empty", !skill);
+        if (skill) {
+            button.style.backgroundImage = `url("${championSkillIconUrl(champion.id, skill.id, 1)}")`;
+            button.title = `${skill.nameZh} · Lv.1`;
+            button.setAttribute("aria-label", skill.nameZh);
+            const level = button.querySelector(".slot-level");
+            if (level) level.textContent = "1";
+        } else {
+            button.style.backgroundImage = "";
+            button.title = "";
+            button.setAttribute("aria-label", `Skill slot ${slot} (empty)`);
+            const level = button.querySelector(".slot-level");
+            if (level) level.textContent = "";
+        }
+    });
+    dom.inventory.classList.add("is-visible");
+    dom.inventory.setAttribute("aria-hidden", "false");
+    if (dom.championLabel) dom.championLabel.textContent = champion ? champion.nameZh : "";
+}
+
+async function beginChampionPick() {
+    if (started || countdownActive || championPickState.active || championPickState.pending) return;
+    championPickState.pending = true;
+    try {
+        await openChampionPick();
+    } catch (error) {
+        log("Pick phase failed; starting the battle directly: " + error.message);
+        beginAutomaticStart();
+    } finally {
+        championPickState.pending = false;
+    }
+}
+
+/** The async body of beginChampionPick, so `pending` covers the catalog fetch. */
+async function openChampionPick() {
+    applyInitialPlayers();
+
+    if (!championPickState.catalog.length) {
+        try {
+            championPickState.catalog = await loadChampionCatalog();
+        } catch (error) {
+            log("Champion catalog failed; starting without a pick phase: " + error.message);
+            beginAutomaticStart();
+            return;
+        }
+    }
+
+    const localPeerId = pickLocalPeerId();
+    if (!localPeerId) {
+        log("No local peer id; skipping the pick phase.");
+        beginAutomaticStart();
+        return;
+    }
+
+    const peers = uniquePeerIds([...battlePeerIds, localPeerId]);
+    championPickState.roster = pickRoster();
+    championPickState.machine = createChampionPick({
+        localPeerId,
+        peerIds: peers,
+        onChange: handleChampionPickChange,
+    });
+    championPickState.active = true;
+
+    renderPickGrid();
+    // A reconnecting client restores the champion it already had.
+    if (selfState.champion) {
+        const restored = championPickState.machine.selectLocal(selfState.champion);
+        if (restored.ok) broadcastChampionPick();
+    }
+    showChampionPick();
+    setStatus("Pick your champion");
+    log(`Pick phase open for ${peers.length} player(s).`);
+}
+
+function handleChampionPickChange(snapshot) {
+    renderChampionPick(snapshot);
+    if (snapshot.complete && championPickState.active) startChampionBattle(snapshot);
+}
+
+function broadcastChampionPick() {
+    const machine = championPickState.machine;
+    if (!machine || !machine.localPick) return;
+    battleSend({
+        type: PICK_MESSAGE_TYPES.pick,
+        peerId: machine.localPeerId,
+        champion: machine.localPick,
+    });
+}
+
+function renderPickGrid() {
+    if (!dom.pickGrid) return;
+    if (dom.pickGrid.childElementCount) {
+        renderChampionPick(championPickState.machine?.snapshot());
+        return;
+    }
+    championPickState.catalog.forEach((champion) => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "pick-card";
+        card.dataset.champion = champion.id;
+
+        const portrait = document.createElement("img");
+        portrait.className = "pick-card-portrait";
+        portrait.src = championPortraitUrl(champion.id);
+        portrait.alt = champion.nameZh;
+        portrait.loading = "lazy";
+        portrait.draggable = false;
+
+        const name = document.createElement("span");
+        name.className = "pick-card-name";
+        name.textContent = champion.nameZh;
+
+        const meta = document.createElement("span");
+        meta.className = "pick-card-meta";
+        meta.textContent = champion.element;
+
+        const owner = document.createElement("span");
+        owner.className = "pick-card-owner";
+
+        card.append(portrait, name, meta, owner);
+        card.addEventListener("click", () => onPickCardClick(champion.id));
+        dom.pickGrid.appendChild(card);
+    });
+}
+
+function renderChampionPick(snapshot) {
+    const machine = championPickState.machine;
+    if (!dom.pickGrid || !machine) return;
+    const state = snapshot || machine.snapshot();
+    const localPeerId = machine.localPeerId;
+    const picks = state.picks || {};
+    const confirmed = new Set(state.confirmed || []);
+    const localPick = state.localPick || null;
+    const confirmedLocal = confirmed.has(localPeerId);
+
+    dom.pickGrid.querySelectorAll(".pick-card").forEach((card) => {
+        const championId = card.dataset.champion;
+        const owner = Number(picks[championId] || 0) || null;
+        const mine = owner === localPeerId;
+        const ownerInfo = owner ? championPickState.roster.get(owner) : null;
+        card.classList.toggle("is-mine", mine);
+        card.classList.toggle("is-taken", !!owner && !mine);
+        card.classList.toggle("is-confirmed", !!owner && confirmed.has(owner));
+        card.disabled = !!owner && !mine;
+        const ownerLabel = card.querySelector(".pick-card-owner");
+        if (ownerLabel) {
+            ownerLabel.textContent = mine
+                ? (confirmedLocal ? "已确认" : "你的选择")
+                : ownerInfo
+                    ? `${ownerInfo.name}${confirmed.has(owner) ? " · 已确认" : " · 选择中"}`
+                    : "已被选走";
+        }
+    });
+
+    if (dom.pickRoster) {
+        dom.pickRoster.textContent = "";
+        const title = document.createElement("h2");
+        title.textContent = "玩家";
+        dom.pickRoster.appendChild(title);
+        machine.peers.forEach((peerId) => {
+            const info = championPickState.roster.get(peerId);
+            const champion = picks[peerId]
+                ? championById(championPickState.catalog, picks[peerId])
+                : null;
+            const row = document.createElement("div");
+            row.className = "pick-roster-row";
+            row.classList.toggle("is-self", peerId === localPeerId);
+            row.classList.toggle("is-confirmed", confirmed.has(peerId));
+
+            const who = document.createElement("span");
+            who.className = "pick-roster-name";
+            who.textContent = `${info ? info.name : `Player ${peerId}`}${info ? ` · ${info.team}` : ""}`;
+
+            const choice = document.createElement("span");
+            choice.className = "pick-roster-choice";
+            choice.textContent = champion
+                ? `${champion.nameZh}${confirmed.has(peerId) ? " ✓" : ""}`
+                : "未选择";
+
+            row.append(who, choice);
+            dom.pickRoster.appendChild(row);
+        });
+    }
+
+    if (dom.pickConfirm) {
+        dom.pickConfirm.disabled = !localPick || confirmedLocal;
+        dom.pickConfirm.textContent = confirmedLocal
+            ? (state.complete ? "开始战斗…" : "已确认 · 等待其他玩家")
+            : "确认选择";
+    }
+
+    const notices = machine.takeNotices();
+    if (notices.length) setPickHint(notices[notices.length - 1]);
+    else if (localPick) setPickHint(`已选择 ${championById(championPickState.catalog, localPick)?.nameZh || localPick}`);
+}
+
+function setPickHint(text) {
+    if (dom.pickHint) dom.pickHint.textContent = text || "";
+}
+
+function onPickCardClick(championId) {
+    const machine = championPickState.machine;
+    if (!machine || !championPickState.active) return;
+    const result = machine.selectLocal(championId);
+    if (!result.ok) {
+        if (result.reason === "taken") setPickHint("这个角色已经被选走了，换一个吧");
+        return;
+    }
+    broadcastChampionPick();
+}
+
+function onPickConfirm() {
+    const machine = championPickState.machine;
+    if (!machine || !championPickState.active) return;
+    const result = machine.confirmLocal();
+    if (!result.ok) return;
+    battleSend({ type: PICK_MESSAGE_TYPES.confirm, peerId: machine.localPeerId });
+}
+
+function showChampionPick() {
+    const screen = dom.pickScreen;
+    if (!screen) return;
+    screen.hidden = false;
+    // Let the browser paint the hidden state first so the CSS transition runs.
+    requestAnimationFrame(() => screen.classList.add("is-open"));
+}
+
+function hideChampionPick() {
+    const screen = dom.pickScreen;
+    if (!screen) return;
+    screen.classList.remove("is-open");
+    setTimeout(() => {
+        screen.hidden = true;
+    }, 220);
+}
+
+function setPlayerChampion(playerId, championId) {
+    if (!playerId || !championId) return;
+    const id = String(playerId);
+    championByPlayer.set(id, championId);
+    const existing = players.get(id);
+    if (existing) existing.champion = championId;
+    if (id === String(myId)) selfState.champion = championId;
+}
+
+function startChampionBattle(snapshot) {
+    const machine = championPickState.machine;
+    if (!machine || !championPickState.active) return;
+    const state = snapshot || machine.snapshot();
+    const champions = {};
+    Object.entries(state.picks || {}).forEach(([peerId, championId]) => {
+        const entry = championPickState.roster.get(Number(peerId));
+        const playerId = entry?.playerId || peerToPlayer.get(Number(peerId));
+        if (!playerId) return;
+        champions[playerId] = championId;
+        setPlayerChampion(playerId, championId);
+    });
+    if (!selfState.champion) {
+        selfState.champion = champions[String(myId)] || state.localPick || null;
+    }
+    if (selfState.champion) sessionStorage.setItem("championId", selfState.champion);
+
+    championPickState.active = false;
+    machine.finish();
+    hideChampionPick();
+    // Everyone applies the same table and starts its own countdown, so one
+    // lost confirmation packet cannot leave a client on the pick screen.
+    battleSend({ type: PICK_MESSAGE_TYPES.start, champions });
+    renderSkillSlots(selfState.champion);
+    applyInitialPlayers();
+    beginAutomaticStart();
+    log("Champion pick complete: " + JSON.stringify(champions));
 }
 
 function beginAutomaticStart() {
@@ -569,7 +895,7 @@ function finishNetHandoff() {
     rtcReady = true;
     setStatus("All players connected. Starting...");
     log("WebRTC mesh ready; keeping Net available for reconnects.");
-    beginAutomaticStart();
+    beginChampionPick();
 }
 
 const reconnectTimers = new Map();
@@ -701,7 +1027,10 @@ function relayBattleEnvelope(envelope, fromPeerId) {
 function buildGameState() {
     const statePlayers = {};
     players.forEach((player, id) => {
-        statePlayers[id] = player;
+        statePlayers[id] = {
+            ...player,
+            champion: player.champion || championByPlayer.get(String(id)) || undefined,
+        };
     });
     statePlayers[selfState.id] = selfState;
     return {
@@ -760,6 +1089,14 @@ function handleMessage(msg, envelope = null) {
             // rely on (they carry no player id).
             if (envelope?.senderId) peerToPlayer.set(peerId, String(envelope.senderId));
             log("WebRTC confirmed by " + peerId + ".");
+            if (championPickState.active && championPickState.machine) {
+                // Late joiners get the current table; duplicate resolution runs
+                // on both sides, so a reordered snapshot is harmless.
+                battleSend({
+                    type: PICK_MESSAGE_TYPES.sync,
+                    snapshot: championPickState.machine.snapshot(),
+                }, peerId);
+            }
             finishNetHandoff();
         }
         return;
@@ -801,6 +1138,39 @@ function handleMessage(msg, envelope = null) {
         return;
     }
 
+    if (msg.type === PICK_MESSAGE_TYPES.pick && championPickState.active) {
+        championPickState.machine?.applyRemotePick(Number(msg.peerId), String(msg.champion || ""));
+        return;
+    }
+
+    if (msg.type === PICK_MESSAGE_TYPES.confirm && championPickState.active) {
+        championPickState.machine?.applyConfirm(Number(msg.peerId));
+        return;
+    }
+
+    if (msg.type === PICK_MESSAGE_TYPES.sync && championPickState.active) {
+        championPickState.machine?.applySnapshot(msg.snapshot);
+        return;
+    }
+
+    if (msg.type === PICK_MESSAGE_TYPES.start && !started) {
+        if (championPickState.active) {
+            const champions = msg.champions || {};
+            Object.entries(champions).forEach(([playerId, championId]) => {
+                setPlayerChampion(playerId, championId);
+            });
+            selfState.champion = champions[String(myId)] || selfState.champion || null;
+            if (selfState.champion) sessionStorage.setItem("championId", selfState.champion);
+            championPickState.active = false;
+            championPickState.machine?.finish();
+            hideChampionPick();
+            renderSkillSlots(selfState.champion);
+            applyInitialPlayers();
+            beginAutomaticStart();
+        }
+        return;
+    }
+
     if (msg.type === "error") {
         log("Error: " + (msg.message || "unknown"));
     }
@@ -827,11 +1197,13 @@ function applyGameState(state) {
             hp: p.hp,
             maxHp: p.max_hp,
             isDead: !!(p.is_dead || p.isDead),
+            champion: p.champion || championByPlayer.get(String(p.id || p.userId || "")) || null,
         };
 
         if (!record.id) return;
         next.set(record.id, record);
 
+        if (record.champion) setPlayerChampion(record.id, record.champion);
         if (record.id === String(myId)) {
             // The server can echo slightly stale self positions; throttle correction so local movement stays responsive.
             if (SelfUpdaateMessageCount % 10 === 0) {
@@ -1159,6 +1531,9 @@ function gameLoop(timestamp) {
 
 function updateSelfMovement(dt, now) {
     if (!engine) return;
+    // The world is visible behind the pick overlay; freeze the character so a
+    // player cannot walk around (or send position frames) before the match.
+    if (championPickState.active) return;
     const dir = getInputDirection();
     const moving = dir.dx !== 0 || dir.dy !== 0;
     const directionChanged =
@@ -1252,11 +1627,6 @@ function pollGamepad() {
         if (rightSlot) selectInventorySlot(rightSlot, "Gamepad right stick");
     }
 
-    const pageButtonPressed = isGamepadPageButtonPressed(gamepad);
-    if (pageButtonPressed && !gamepadState.pageButtonPressed) {
-        cycleInventoryPage();
-    }
-    gamepadState.pageButtonPressed = pageButtonPressed;
 }
 
 function readStickAxes(axes, xIndex, yIndex) {
@@ -1282,11 +1652,6 @@ function getGamepadButtonSlot(gamepad) {
         if (gamepad.buttons?.[button]?.pressed) return slot;
     }
     return null;
-}
-
-function isGamepadPageButtonPressed(gamepad) {
-    // Standard gamepad R3 is button 11. Also accept common RC auxiliary buttons.
-    return [11, 10, 6, 7].some((button) => gamepad.buttons?.[button]?.pressed);
 }
 
 function applyGamepadDeadzone(value) {
@@ -1606,7 +1971,7 @@ function sanitizeMapName(mapName) {
 
 // Expose the top-level bindings so the other classic-era modules, which
 // read each other by bare name, keep resolving through the global object.
-Object.assign(window, { BASIC_MOVE_SPEED, BATTLE_PROTOCOL, BLOCK_TILE, DEFAULT_MAP, DEFAULT_TILE, DIAGONAL_SPEED_MULTIPLIER, GAMEPAD_DEADZONE, PLAYER_HITBOX_RADIUS, PLAYER_HITBOX_RADIUS_SQUARED, SEND_INTERVAL_MS, SelfUpdaateMessageCount, Speed_multifier, TILE_IMAGES, WATER_SPEED_MULTIPLIER, applyCredit, applyGameState, applyGamepadDeadzone, applyInitialPlayers, applyMovementResult, battlePeerIds, battlePlayers, battleSend, beginAutomaticStart, bindEvents, bindGamepadEvents, bindInventoryEvents, buildGameState, buildMovementRoutes, cacheDom, circleIntersectsTile, clamp, countdownActive, countdownStartedAt, countdownTimer, cycleInventoryPage, debugState, decodePositionFrame, distance, dom, encodePositionFrame, finalizeMovementVote, findShortestRoute, finishNetHandoff, formatLatency, frameStats, gameLoop, gamepadButtonAxis, gamepadState, getGamepadButtonSlot, getGamepadInventorySlot, getInputDirection, getMapCell, getMapCellByWorld, handleInventoryKey, handleMessage, handlePositionFrame, hashCode, indexPlayersByPeer, inventoryState, isBlockedByTile, isGamepadPageButtonPressed, isTile, keys, lastFrameTime, lastSendTime, listGamepads, log, mapRows, movementResults, movementVoteThreshold, movementVotes, myId, netHandoffComplete, netStats, peerToPlayer, playerCredits, playerLatency, players, pollGamepad, readBattleSession, readPlayerPos, readStickAxes, receiveMovementVote, reconnectTimers, recordMovementVote, refreshGamepadPicker, relayBattleEnvelope, renderDebugRoutes, routeLength, rtcExpectedPeerIds, rtcReady, sanitizeMapName, schedulePeerReconnect, seenBattleMessages, selectInventorySlot, sendBattleEnvelope, sendPositionFrame, sessionId, setStatus, showInventory, smoothRoute, started, tileKey, uniquePeerIds, updateDebugOverlay, updateSelfMovement, updateSinglePlayer, validateRemoteMovement, validatedMoveMessages, webrtcReadyPeers, worldToTile });
+Object.assign(window, { BASIC_MOVE_SPEED, BATTLE_PROTOCOL, BLOCK_TILE, DEFAULT_MAP, DEFAULT_TILE, DIAGONAL_SPEED_MULTIPLIER, GAMEPAD_DEADZONE, PLAYER_HITBOX_RADIUS, PLAYER_HITBOX_RADIUS_SQUARED, SEND_INTERVAL_MS, SelfUpdaateMessageCount, Speed_multifier, TILE_IMAGES, WATER_SPEED_MULTIPLIER, applyCredit, applyGameState, applyGamepadDeadzone, applyInitialPlayers, applyMovementResult, hideChampionPick, showChampionPick, startChampionBattle, battlePeerIds, battlePlayers, beginChampionPick, battleSend, beginAutomaticStart, bindEvents, bindGamepadEvents, bindInventoryEvents, buildGameState, buildMovementRoutes, cacheDom, circleIntersectsTile, championByPlayer, championPickState, clamp, countdownActive, countdownStartedAt, countdownTimer, debugState, decodePositionFrame, distance, dom, encodePositionFrame, finalizeMovementVote, findShortestRoute, finishNetHandoff, formatLatency, frameStats, gameLoop, gamepadButtonAxis, gamepadState, getGamepadButtonSlot, getGamepadInventorySlot, getInputDirection, getMapCell, getMapCellByWorld, handleInventoryKey, handleMessage, handlePositionFrame, hashCode, indexPlayersByPeer, inventoryState, isBlockedByTile, isTile, keys, lastFrameTime, lastSendTime, listGamepads, log, mapRows, movementResults, movementVoteThreshold, movementVotes, myId, netHandoffComplete, netStats, peerToPlayer, playerCredits, playerLatency, players, pollGamepad, readBattleSession, readPlayerPos, readStickAxes, receiveMovementVote, reconnectTimers, recordMovementVote, refreshGamepadPicker, relayBattleEnvelope, renderChampionPick, renderDebugRoutes, renderSkillSlots, routeLength, rtcExpectedPeerIds, rtcReady, sanitizeMapName, schedulePeerReconnect, seenBattleMessages, selectInventorySlot, sendBattleEnvelope, sendPositionFrame, sessionId, setStatus, showInventory, smoothRoute, started, tileKey, uniquePeerIds, updateDebugOverlay, updateSelfMovement, updateSinglePlayer, validateRemoteMovement, validatedMoveMessages, webrtcReadyPeers, worldToTile });
 Object.defineProperty(window, "TILE_SIZE", { get: () => TILE_SIZE, set: (value) => { TILE_SIZE = value; }, configurable: true });
 Object.defineProperty(window, "mapWidth", { get: () => mapWidth, set: (value) => { mapWidth = value; }, configurable: true });
 Object.defineProperty(window, "mapHeight", { get: () => mapHeight, set: (value) => { mapHeight = value; }, configurable: true });

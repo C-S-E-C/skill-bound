@@ -5,12 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Battle</title>
     <link rel="stylesheet" href="/src/css/battle.css">
+    <link rel="stylesheet" href="/src/css/pick.css">
     <script type="module" src="/src/pages/battle.js"></script>
 </head>
 <body>
     <div id="battle-root">
         <header id="hud-top">
             <div id="session-info"><span class="translate.session-label"></span><span id="session-id">-</span></div>
+            <div id="champion-label"></div>
             <div id="connection-state" class="translate.connection-state"></div>
         </header>
 
@@ -19,34 +21,32 @@
             <div id="debug-status" hidden></div>
             <div id="countdown" aria-live="assertive"></div>
 
-            <section id="inventory" aria-label="Inventory" aria-hidden="true">
-                <div class="inventory-page is-active" data-page="0">
-                    <button class="inventory-slot slot-1" type="button" data-slot="1" aria-label="Inventory slot 1"><span>1</span></button>
-                    <button class="inventory-slot slot-2" type="button" data-slot="2" aria-label="Inventory slot 2"><span>2</span></button>
-                    <button class="inventory-slot slot-3" type="button" data-slot="3" aria-label="Inventory slot 3"><span>3</span></button>
-                    <button class="inventory-slot slot-4" type="button" data-slot="4" aria-label="Inventory slot 4"><span>4</span></button>
-                    <button class="inventory-slot slot-5" type="button" data-slot="5" aria-label="Inventory slot 5"><span>5</span></button>
-                    <button class="inventory-slot slot-6" type="button" data-slot="6" aria-label="Inventory slot 6"><span>6</span></button>
-                    <button class="inventory-slot slot-7" type="button" data-slot="7" aria-label="Inventory slot 7"><span>7</span></button>
-                    <button class="inventory-slot slot-8" type="button" data-slot="8" aria-label="Inventory slot 8"><span>8</span></button>
-                </div>
-                <div class="inventory-page" data-page="1">
-                    <button class="inventory-slot slot-1" type="button" data-slot="1" aria-label="Inventory slot 1"><span>1</span></button>
-                    <button class="inventory-slot slot-2" type="button" data-slot="2" aria-label="Inventory slot 2"><span>2</span></button>
-                    <button class="inventory-slot slot-3" type="button" data-slot="3" aria-label="Inventory slot 3"><span>3</span></button>
-                    <button class="inventory-slot slot-4" type="button" data-slot="4" aria-label="Inventory slot 4"><span>4</span></button>
-                    <button class="inventory-slot slot-5" type="button" data-slot="5" aria-label="Inventory slot 5"><span>5</span></button>
-                    <button class="inventory-slot slot-6" type="button" data-slot="6" aria-label="Inventory slot 6"><span>6</span></button>
-                    <button class="inventory-slot slot-7" type="button" data-slot="7" aria-label="Inventory slot 7"><span>7</span></button>
-                    <button class="inventory-slot slot-8" type="button" data-slot="8" aria-label="Inventory slot 8"><span>8</span></button>
-                </div>
-                <button id="inventory-page-button" type="button" aria-label="Change inventory page" title="Change inventory page">
-                    <span class="inventory-page-number">1</span>
-                    <span class="inventory-page-label">/ 2</span>
-                </button>
+            <section id="inventory" aria-label="Skill slots" aria-hidden="false">
+                <button class="inventory-slot" type="button" data-slot="1" aria-label="Skill 1"><span class="slot-key">1</span><span class="slot-name"></span><span class="slot-level"></span></button>
+                <button class="inventory-slot" type="button" data-slot="2" aria-label="Skill 2"><span class="slot-key">2</span><span class="slot-name"></span><span class="slot-level"></span></button>
+                <button class="inventory-slot" type="button" data-slot="3" aria-label="Skill 3"><span class="slot-key">3</span><span class="slot-name"></span><span class="slot-level"></span></button>
+                <button class="inventory-slot" type="button" data-slot="4" aria-label="Skill 4"><span class="slot-key">4</span><span class="slot-name"></span><span class="slot-level"></span></button>
+                <button class="inventory-slot" type="button" data-slot="5" aria-label="Skill 5"><span class="slot-key">5</span><span class="slot-name"></span><span class="slot-level"></span></button>
+                <button class="inventory-slot" type="button" data-slot="6" aria-label="Skill 6"><span class="slot-key">6</span><span class="slot-name"></span><span class="slot-level"></span></button>
+                <button class="inventory-slot" type="button" data-slot="7" aria-label="Skill 7"><span class="slot-key">7</span><span class="slot-name"></span><span class="slot-level"></span></button>
+                <button class="inventory-slot" type="button" data-slot="8" aria-label="Skill 8"><span class="slot-key">8</span><span class="slot-name"></span><span class="slot-level"></span></button>
             </section>
         </main>
 
+
+        <section id="pick-screen" hidden aria-label="Champion pick">
+            <div class="pick-panel">
+                <header class="pick-header">
+                    <h2 class="pick-title">选择你的角色</h2>
+                    <p id="pick-hint" class="pick-hint"></p>
+                </header>
+                <div id="pick-grid" class="pick-grid"></div>
+                <footer class="pick-footer">
+                    <div id="pick-roster" class="pick-roster"></div>
+                    <button id="pick-confirm" type="button" class="pick-confirm">确认选择</button>
+                </footer>
+            </div>
+        </section>
         <section id="controls-panel">
             <span id="help-text" class="translate.move-help"></span>
             <label id="gamepad-picker-label" for="gamepad-picker">Controller

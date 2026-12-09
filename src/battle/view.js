@@ -11,6 +11,7 @@ import {
     Application,
     Container,
     Graphics,
+    Rectangle,
     Sprite,
     Text,
     Texture,
@@ -33,6 +34,12 @@ const FALLBACK_TILE_COLORS = {
 };
 
 const PLAYER_RADIUS = 14;
+/** Champion walk sheet: 4 columns x 8 rows of 64px frames (rows N..NW). */
+const CHAMPION_FRAME = 64;
+const CHAMPION_WALK_COLUMNS = 4;
+const CHAMPION_WALK_MS = 110;
+/** 64px art on a 32px tile map, slightly under two tiles tall. */
+const CHAMPION_SPRITE_SCALE = 0.75;
 const TILE_MARGIN = 1;
 /** F3 movement routes fade out over this window instead of one frame. */
 const DEBUG_ROUTE_RETENTION_MS = 3000;
@@ -222,6 +229,14 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
             .fill(color)
             .stroke({ width: 2, color: 0xe9f5ff });
 
+        // Champion art replaces the circle as soon as the walk sheet loads;
+        // the circle stays as the fallback while it is missing or loading.
+        const sprite = new Sprite();
+        sprite.anchor.set(0.5, 1);
+        sprite.y = PLAYER_RADIUS + 2;
+        sprite.scale.set(CHAMPION_SPRITE_SCALE);
+        sprite.visible = false;
+
         const label = new Text({
             text: String(player.name || "PLAYER"),
             resolution: 2,
@@ -250,12 +265,17 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
         latencyLabel.y = PLAYER_RADIUS + 3;
         latencyLabel.visible = false;
 
-        root.addChild(body, label, latencyLabel);
+        root.addChild(sprite, body, label, latencyLabel);
         return {
             root,
             body,
+            sprite,
             label,
             latencyLabel,
+            championId: null,
+            walkFrames: null,
+            facing: 2, // east
+
             latencyText: "",
             isSelf,
             color,
@@ -320,6 +340,25 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
                     .circle(0, 0, PLAYER_RADIUS)
                     .fill(color)
                     .stroke({ width: 2, color: 0xe9f5ff });
+            }
+
+            const championId = String(player.champion || "");
+            if (championId !== view.championId) {
+                view.championId = championId;
+                view.walkFrames = null;
+                view.sprite.visible = false;
+                view.body.visible = true;
+                view.label.y = -PLAYER_RADIUS - 4;
+                if (championId) {
+                    championWalkSheet(championId).then((frames) => {
+                        if (!frames || view.championId !== championId) return;
+                        view.walkFrames = frames;
+                        view.sprite.texture = frames[view.facing][0];
+                        view.sprite.visible = true;
+                        view.body.visible = false;
+                        view.label.y = -PLAYER_RADIUS - 28;
+                    });
+                }
             }
 
             // Latency is measured against this peer, so it is meaningless for
@@ -414,6 +453,7 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
                 }
             }
             view.root.position.set(view.x, view.y);
+            updateChampionSprite(view, now);
         });
 
         drawDebug();
@@ -442,6 +482,69 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
             return app.screen;
         },
     };
+}
+
+/**
+ * Sliced walk-sheet frames per champion, cached by promise so two players
+ * picking the same champion wait on a single image.
+ */
+const championSheetCache = new Map();
+
+function championWalkSheet(championId) {
+    if (!championId) return Promise.resolve(null);
+    const cached = championSheetCache.get(championId);
+    if (cached) return cached;
+    const promise = loadTexture(`/champions/${championId}/character/walk.webp`)
+        .then((base) => {
+            const rows = [];
+            for (let row = 0; row < 8; row += 1) {
+                const frames = [];
+                for (let column = 0; column < CHAMPION_WALK_COLUMNS; column += 1) {
+                    frames.push(new Texture({
+                        source: base.source,
+                        frame: new Rectangle(
+                            column * CHAMPION_FRAME,
+                            row * CHAMPION_FRAME,
+                            CHAMPION_FRAME,
+                            CHAMPION_FRAME,
+                        ),
+                    }));
+                }
+                rows.push(frames);
+            }
+            return rows;
+        })
+        .catch((error) => {
+            console.warn(`Champion sprite failed: ${championId}`, error);
+            championSheetCache.delete(championId);
+            return null;
+        });
+    championSheetCache.set(championId, promise);
+    return promise;
+}
+
+/**
+ * Row order of the walk sheet is N, NE, E, SE, S, SW, W, NW while the angle
+ * table starts at east (0deg), so `+2` maps angle buckets onto rows.
+ */
+function updateChampionSprite(view, now) {
+    if (!view.walkFrames) return;
+    const samples = view.samples;
+    const moving = samples.length >= 2 && !view.halted;
+    if (moving) {
+        const last = samples[samples.length - 1];
+        const previous = samples[samples.length - 2];
+        const dx = last.x - previous.x;
+        const dy = last.y - previous.y;
+        if (dx !== 0 || dy !== 0) {
+            const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+            const bucket = Math.round(angle / 45);
+            view.facing = (((bucket % 8) + 8) % 8 + 2) % 8;
+        }
+    }
+    const frames = view.walkFrames[view.facing];
+    const frame = moving ? Math.floor(now / CHAMPION_WALK_MS) % frames.length : 0;
+    if (view.sprite.texture !== frames[frame]) view.sprite.texture = frames[frame];
 }
 
 function teamColor(team) {
