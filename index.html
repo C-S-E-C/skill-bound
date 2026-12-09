@@ -450,7 +450,7 @@
                     // Bulk mode still lists every file: the animated begin() row
                     // can only follow one task at a time, so the pool emits a
                     // plain start line and a "store" line (hash + size) on land.
-                    if (bulk) console_.line("fetch", file.source);
+                    if (bulk) console_.line("fetch", file.source+" download started.");
 
                     let verified = false;
                     let actualHash = "missing";
