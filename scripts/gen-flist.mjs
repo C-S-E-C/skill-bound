@@ -25,8 +25,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const EXTERNAL = /^https?:\/\//i;
-/** HEAD requests must not stall the build when the CDN is unreachable. */
-const EXTERNAL_SIZE_TIMEOUT_MS = 5000;
+/** Sizing requests must not stall the build when the CDN is unreachable. */
+const EXTERNAL_SIZE_TIMEOUT_MS = 15000;
 
 /**
  * Ask the CDN how large an external asset is.
@@ -35,6 +35,12 @@ const EXTERNAL_SIZE_TIMEOUT_MS = 5000;
  * their bytes belong in `requiredBytes`; without this the boot screen reports a
  * package smaller than what it actually fetches. An unreachable CDN degrades to
  * a recorded size of 0 instead of failing the build.
+ *
+ * A HEAD's `content-length` is not always usable: with `content-encoding:
+ * zstd|br|gzip` present the header may be missing or describe the compressed
+ * size, while the browser's `arrayBuffer()` sees the decoded bytes that the
+ * loader actually counts. In that case (and whenever HEAD fails) download the
+ * asset once and measure the decoded length.
  *
  * @param {string} url
  * @returns {Promise<number>}
@@ -45,9 +51,21 @@ async function fetchExternalSize(url) {
       method: "HEAD",
       signal: AbortSignal.timeout(EXTERNAL_SIZE_TIMEOUT_MS),
     });
+    if (response.ok && !response.headers.get("content-encoding")) {
+      const length = Number(response.headers.get("content-length"));
+      if (Number.isFinite(length) && length > 0) return length;
+    }
+  } catch {
+    // Fall back to GET; the request may simply be slow or HEAD may be blocked.
+  }
+
+  try {
+    const response = await fetch(url, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(EXTERNAL_SIZE_TIMEOUT_MS),
+    });
     if (!response.ok) throw new Error("HTTP " + response.status);
-    const length = Number(response.headers.get("content-length"));
-    return Number.isFinite(length) && length >= 0 ? length : 0;
+    return (await response.arrayBuffer()).byteLength;
   } catch (error) {
     console.warn(
       `flist: could not size ${url} (${error.message}), counting 0 bytes`,
