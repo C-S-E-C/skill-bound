@@ -48,7 +48,7 @@ main {
     letter-spacing: 0.3em;
     text-indent: 0.3em;
     text-transform: uppercase;
-    background: linear-gradient(180deg, #ffffff 20%, #9fd8ff 60%, #38e8ff 100%);
+    background: #fff;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
