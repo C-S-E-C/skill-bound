@@ -473,7 +473,7 @@
                                 : undefined;
                             await cache.put(target, new Response(downloaded.bytes, { headers }));
                             verified = true;
-                            await task.end("store", file.source + "  " + shortHash(downloadedHash) + "  " + fmtBytes(downloaded.bytes.byteLength));
+                            await task.end("store", file.source + "  " + fmtBytes(downloaded.bytes.byteLength) + "  " + downloadedHash);
                         } catch (error) {
                             lastError = error.message || String(error);
                             await task.end("fail", file.source + "  attempt " + attempt + "/3  " + lastError, 0);
