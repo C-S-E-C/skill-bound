@@ -24,6 +24,10 @@ let Speed_multifier = 1;
  * old 31Hz JSON stream while feeling noticeably more responsive.
  */
 let SEND_INTERVAL_MS = 20;
+/** Pick screens close synchronously, then the countdown starts after a short
+ * grace so every client's "3" appears at (nearly) the same wall-clock moment. */
+const COUNTDOWN_START_DELAY_MS = 120;
+const COUNTDOWN_SECONDS = 3;
 const DIAGONAL_SPEED_MULTIPLIER = 1 / Math.sqrt(2);
 const WATER_SPEED_MULTIPLIER = 0.6;
 const PLAYER_HITBOX_RADIUS = 14;
@@ -130,6 +134,8 @@ let started = false;
 let countdownActive = false;
 let countdownStartedAt = 0;
 let countdownTimer = null;
+/** Set while the 120ms pre-countdown grace is pending. */
+let countdownPendingTimer = null;
 const frameStats = {
     fps: 0,
     frameMs: 0,
@@ -176,7 +182,7 @@ const championPickState = {
     catalog: [],
     machine: null,
     roster: new Map(), // peerId -> { name, team, playerId }
-    buildTimer: null,
+    hideTimer: null,
 };
 /** playerId -> championId, kept across roster snapshots. */
 const championByPlayer = new Map();
@@ -793,13 +799,33 @@ function showChampionPick() {
     requestAnimationFrame(() => screen.classList.add("is-open"));
 }
 
-function hideChampionPick() {
+function hideChampionPick({ instant = false } = {}) {
     const screen = dom.pickScreen;
     if (!screen) return;
     screen.classList.remove("is-open");
-    setTimeout(() => {
+    clearTimeout(championPickState.hideTimer);
+    championPickState.hideTimer = null;
+    if (instant) {
+        screen.hidden = true;
+        return;
+    }
+    championPickState.hideTimer = setTimeout(() => {
+        championPickState.hideTimer = null;
         screen.hidden = true;
     }, 220);
+}
+
+/**
+ * Small grace before the countdown so the client that finished picking first
+ * does not start its "3" one network RTT before everyone else; that skew used
+ * to let its `game_start` cut a slower client's countdown short.
+ */
+function scheduleCountdown() {
+    if (started || countdownActive || countdownPendingTimer) return;
+    countdownPendingTimer = setTimeout(() => {
+        countdownPendingTimer = null;
+        beginAutomaticStart();
+    }, COUNTDOWN_START_DELAY_MS);
 }
 
 function setPlayerChampion(playerId, championId) {
@@ -830,22 +856,37 @@ function startChampionBattle(snapshot) {
 
     championPickState.active = false;
     machine.finish();
-    hideChampionPick();
+    // Hide the overlay before the countdown writes its first frame; otherwise
+    // the dark pick screen covers "3" for the fade-out and the countdown
+    // looks like it starts at "2".
+    hideChampionPick({ instant: true });
     // Everyone applies the same table and starts its own countdown, so one
     // lost confirmation packet cannot leave a client on the pick screen.
     battleSend({ type: PICK_MESSAGE_TYPES.start, champions });
-    renderSkillSlots(selfState.champion);
-    applyInitialPlayers();
-    beginAutomaticStart();
+    // Visual failures must never swallow the countdown: a thrown error here
+    // used to leave the pick screen closed with no 3-2-1 at all.
+    try {
+        renderSkillSlots(selfState.champion);
+    } catch (error) {
+        log("renderSkillSlots failed: " + String(error));
+    }
+    try {
+        applyInitialPlayers();
+    } catch (error) {
+        log("applyInitialPlayers failed: " + String(error));
+    }
+    scheduleCountdown();
     log("Champion pick complete: " + JSON.stringify(champions));
 }
 
 function beginAutomaticStart() {
+    clearTimeout(countdownPendingTimer);
+    countdownPendingTimer = null;
     if (started || countdownActive) return;
     countdownActive = true;
     countdownStartedAt = performance.now();
-    let step = 3;
-    setStatus("All players connected. Starting in 3...");
+    let step = COUNTDOWN_SECONDS;
+    setStatus(`All players connected. Starting in ${step}...`);
     if (dom.countdown) dom.countdown.textContent = String(step);
     countdownTimer = setInterval(() => {
         step -= 1;
@@ -1103,6 +1144,12 @@ function handleMessage(msg, envelope = null) {
     }
 
     if (msg.type === "game_start") {
+        // A peer whose countdown finished a beat earlier must not cut this
+        // client's 3-2-1 short; letting the local countdown finish costs a few
+        // milliseconds and keeps the display consistent on every screen.
+        if (countdownActive) return;
+        clearTimeout(countdownPendingTimer);
+        countdownPendingTimer = null;
         started = true;
         countdownActive = false;
         countdownStartedAt = 0;
@@ -1163,10 +1210,18 @@ function handleMessage(msg, envelope = null) {
             if (selfState.champion) sessionStorage.setItem("championId", selfState.champion);
             championPickState.active = false;
             championPickState.machine?.finish();
-            hideChampionPick();
-            renderSkillSlots(selfState.champion);
-            applyInitialPlayers();
-            beginAutomaticStart();
+            hideChampionPick({ instant: true });
+            try {
+                renderSkillSlots(selfState.champion);
+            } catch (error) {
+                log("renderSkillSlots failed: " + String(error));
+            }
+            try {
+                applyInitialPlayers();
+            } catch (error) {
+                log("applyInitialPlayers failed: " + String(error));
+            }
+            scheduleCountdown();
         }
         return;
     }
