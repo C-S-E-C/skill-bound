@@ -178,8 +178,18 @@ export async function createBattleEngine({
         view.syncPlayers(players, selfId);
     }
 
-    function render(dt, self) {
-        view.render(dt, self);
+    function render(dt, self, hidden = null, bombOverlay = null) {
+        view.render(dt, self, hidden, bombOverlay);
+    }
+
+    /** Fire-and-forget one-shot effect; the view owns the sprite lifetime. */
+    function playSkillFx(effect) {
+        view.playSkillFx(effect);
+    }
+
+    /** Floating damage numbers above a victim. */
+    function showDamage(effect) {
+        view.showDamage?.(effect);
     }
 
     function setDebugRoutes(routes) {
@@ -199,6 +209,8 @@ export async function createBattleEngine({
         stepPlayer,
         syncPlayers,
         render,
+        playSkillFx,
+        showDamage,
         setDebugRoutes,
         position,
         destroy,

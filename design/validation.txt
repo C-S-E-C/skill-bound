@@ -1,4 +1,4 @@
-单招核对版 · 发布校验
+技能施放演练 · 发布校验
 校验依据为本版原创技能与调整后的八格技术规范。
 
 全阵容校验
@@ -33,7 +33,7 @@ inline (release file) passed: 480 walk crops, 480 skill/rank combinations, 4680 
 局内状态
 12 枚 16×16 透明状态图标已与图集逐像素对照。独立训练页及图鉴已嵌入相同的状态规则和图标。
 HUD personal resource scenarios passed: 27
-HUD world verified { modelCases: 16, domChecks: 1 }
+HUD world verified { modelCases: 17, domChecks: 2 }
 训练页面真实按钮通过。7个角色，水／砂／金技能栏、到期闪烁、成长、正负极替换、两名敌人的独立药色、切换后时钟销毁。
 
 技能可用性
@@ -41,7 +41,7 @@ HUD world verified { modelCases: 16, domChecks: 1 }
 以上是固定对战条件下的规则验算。尚未接入游戏引擎或进行真人对局。
 
 逐招对应检查
-更换 168 张按钮、352 张特效序列。图鉴、核对页和包内图像已核对。
+相对于早期版累计更换 168 张按钮、356 张特效序列。图鉴、核对页和包内图像已核对。
 三人阵容数值检查通过 {
   teams: 455,
   heroRuns: 120,
@@ -53,3 +53,34 @@ HUD world verified { modelCases: 16, domChecks: 1 }
 整页离线校验通过。三组互动演练 112 种组合；3 位不可重复选人、4 级、61 次阵容与指标核对、455 队中位数；15 位角色、17 招内嵌图片和双向图鉴链接。
 石障通过占格、旋转、放置、边界绕行、到期、击破、友军与飞弹通行检查。
 核对页验证 480 个技能等级、2880 个帧窗、27 种地图选择、搜索、深链与重绘筛选。
+
+局内动态与视野
+草丛检查通过。覆盖同草敌我、选人和盲打、四级镜扫、纸线跨越与到期、砂风复草、叶幕叠加、实墙和隐藏连线。
+动态特效通过：双端移动、变长、重合、墙/时限/死亡/超距断链、敌我草丛视角、追踪护隐、快照、三角形、扇形、历史路径分段及PNG采样。
+120招动态绑定回归通过。 {
+  profiles: 120,
+  phases: 267,
+  layers: 322,
+  levelPhases: 1068,
+  attachmentLayers: 97,
+  worldOnlyProfiles: 45
+}
+离线演练页通过。核对 480 个技能等级、1068 个阶段与等级组合、双端拖动、草中隐身和显形、盲打、断链、重演、图鉴与内嵌消息。
+OK both moving chain endpoints, coincident nodes and irreversible distance break
+OK wall requires one continuous second, expiration never restores links
+OK hidden endpoints, blind damage, actual post-shield payment, no public pulse, shared cap
+OK snapshot is public at its saved point; an unseen target never gets a mark
+OK lamp and purse settle actual amounts and disappear, on four ranks
+OK moving destination, grass guard, obstruction, interception, lost target and expiry
+OK two independent bridge lanes, stopping, seam, recalled bridge, natural expiration, native water walking
+OK recorded steps are not invented while still, do not bridge an instantaneous relocation, cannot follow after freezing
+OK three-cell wall and seven-second plant link expire together with their effects
+9 fixture groups passed.
+1068 phase/rank variants rendered for both observers with finite coordinates.
+四招视野演练通过，四级共 44 个场景。覆盖双方草丛视野、空地叶幕、跨线、压草、逐秒扫描、墙体与到期。
+地裂线验证通过。32 场覆盖四级长度和伤害、0.8 秒预警、4 秒持续、枝状裂纹、实墙截断、真实跨缝、去重、绕端、沿线、草丛盲命中与多名敌人。
+完整演示通过。480 次四级施放，1048 个已显示的阶段。互斥结果、定时预警、延后发射的飞弹与两个观察视角均通过。
+preview.html 主图鉴通过实际按钮、直接挂载、四级切换、地图开裂与扣血、重播、返回原图、跨角色切换，读取 65 张 PNG。
+staged/元素角色图鉴.html 主图鉴通过实际按钮、直接挂载、四级切换、地图开裂与扣血、重播、返回原图、跨角色切换，读取 65 张 PNG。
+
+地图实绘抽样共 10184 帧，480 组技能与等级均有可见效果。地裂线四级均显示预警、裂口和跨线反馈。记录见 design/preview-pixel-audit.json。

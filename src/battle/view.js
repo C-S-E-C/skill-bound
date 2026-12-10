@@ -8,6 +8,7 @@
    ============================================ */
 
 import {
+    AnimatedSprite,
     Application,
     Container,
     Graphics,
@@ -120,7 +121,11 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
     const playerLayer = new Container();
     // Sort by zIndex so the local player can stay on top of everyone else.
     playerLayer.sortableChildren = true;
-    world.addChild(tileLayer, gridLayer, debugLayer, playerLayer);
+    // One-shot skill effects live above the units they are cast around.
+    const fxLayer = new Container();
+    // Bomb markers sit above every unit and effect; they are pooled by key.
+    const bombLayer = new Container();
+    world.addChild(tileLayer, gridLayer, debugLayer, playerLayer, fxLayer, bombLayer);
     app.stage.addChild(world);
 
     const tilePool = [];
@@ -130,6 +135,76 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
     let visibleKey = "";
 
     const playerViews = new Map();
+
+    // ---- bomb-mode overlay (planted fuse + carrier marker) ----
+    const bombMarkers = new Map();
+    function bombMarker(key) {
+        let marker = bombMarkers.get(key);
+        if (!marker) {
+            const icon = new Graphics();
+            icon.circle(0, 0, 9).fill({ color: 0x2b1408, alpha: 0.9 }).stroke({ width: 2, color: 0xffb347 });
+            icon.rect(-1.5, -14, 3, 6).fill(0xffd166);
+            icon.circle(7, -16, 2.2).fill(0xff7b2d);
+            const label = new Text({
+                text: "",
+                resolution: 2,
+                style: {
+                    fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace",
+                    fontSize: 12,
+                    fill: 0xffd166,
+                    stroke: { color: 0x000000, width: 3 },
+                },
+            });
+            label.anchor.set(0.5, 1);
+            bombLayer.addChild(icon, label);
+            marker = { icon, label, lastText: "" };
+            bombMarkers.set(key, marker);
+        }
+        return marker;
+    }
+
+    function drawBombOverlay(overlay, now) {
+        const active = new Set();
+        if (overlay) {
+            for (const bomb of overlay.planted || []) {
+                const key = `bomb-${bomb.side}`;
+                active.add(key);
+                const marker = bombMarker(key);
+                marker.icon.position.set(bomb.x, bomb.y);
+                marker.icon.scale.set(1);
+                marker.icon.alpha = 0.72 + 0.28 * Math.sin(now / 150);
+                const text = `${Math.max(0, Math.ceil(bomb.fuseLeft))}s`;
+                if (marker.lastText !== text) {
+                    marker.lastText = text;
+                    marker.label.text = text;
+                }
+                marker.label.position.set(bomb.x, bomb.y - 18);
+                marker.icon.visible = true;
+                marker.label.visible = true;
+            }
+            for (const carrier of overlay.carriers || []) {
+                const key = `carrier-${carrier.id}`;
+                active.add(key);
+                const marker = bombMarker(key);
+                marker.icon.position.set(carrier.x, carrier.y - 46);
+                marker.icon.scale.set(0.72);
+                marker.icon.alpha = 0.55 + 0.45 * Math.sin(now / 260);
+                if (marker.lastText !== "持弹") {
+                    marker.lastText = "持弹";
+                    marker.label.text = "持弹";
+                }
+                marker.label.position.set(carrier.x, carrier.y - 58);
+                marker.icon.visible = true;
+                marker.label.visible = true;
+            }
+        }
+        for (const [key, marker] of bombMarkers) {
+            if (active.has(key)) continue;
+            marker.icon.visible = false;
+            marker.label.visible = false;
+        }
+    }
+
     const camera = { x: 0, y: 0 };
     let debugRoutes = null;
 
@@ -265,15 +340,26 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
         latencyLabel.y = PLAYER_RADIUS + 3;
         latencyLabel.visible = false;
 
-        root.addChild(sprite, body, label, latencyLabel);
+        // Combat status: a slim bar above the name tag, hidden until the
+        // record carries hp/maxHp (i.e. after the battle starts).
+        const hpBar = new Graphics();
+        hpBar.visible = false;
+
+        root.addChild(sprite, body, label, latencyLabel, hpBar);
         return {
             root,
             body,
             sprite,
             label,
             latencyLabel,
+            hpBar,
+            hp: null,
+            maxHp: 0,
+            downed: false,
+            dead: false,
             championId: null,
             walkFrames: null,
+            playerId: player.id == null ? null : String(player.id),
             facing: 2, // east
 
             latencyText: "",
@@ -318,8 +404,18 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
                 playerViews.set(id, view);
             }
             view.isSelf = isSelf;
+            view.playerId = player.id == null ? view.playerId : String(player.id);
             const zIndex = isSelf ? 1 : 0;
             if (view.root.zIndex !== zIndex) view.root.zIndex = zIndex;
+
+            // Health/downed flags ride along with the roster record; a missing
+            // value means "no combat state yet", so the bar stays hidden.
+            const nextHp = Number(player.hp);
+            const nextMaxHp = Number(player.maxHp);
+            view.hp = Number.isFinite(nextHp) ? nextHp : null;
+            view.maxHp = Number.isFinite(nextMaxHp) && nextMaxHp > 0 ? nextMaxHp : 0;
+            view.downed = player.downed === true;
+            view.dead = player.dead === true || player.isDead === true;
 
             // `moving === false` comes from the binary position frame and means
             // "I stopped": the predictor must not keep going past this sample.
@@ -419,11 +515,75 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
         debugLayer.stroke({ width: 2, color, alpha });
     }
 
+    /** Redraw the hp bar; the label's y depends on whether the sprite loaded. */
+    function drawHealthBar(view) {
+        const bar = view.hpBar;
+        if (!bar) return;
+        if (!view.maxHp || view.dead) {
+            bar.visible = false;
+            return;
+        }
+        bar.visible = true;
+        const ratio = Math.min(1, Math.max(0, (Number(view.hp) || 0) / view.maxHp));
+        const width = 44;
+        const height = 5;
+        const y = view.label.y - 8 - height;
+        const color = ratio > 0.5 ? 0x5ce07a : ratio > 0.25 ? 0xf0c04a : 0xe05050;
+        bar.clear();
+        bar.roundRect(-width / 2, y, width, height, 2).fill({ color: 0x10121a, alpha: 0.85 });
+        if (ratio > 0) {
+            bar.roundRect(-width / 2 + 1, y + 1, Math.max(1, (width - 2) * ratio), height - 2, 1)
+                .fill({ color, alpha: 0.95 });
+        }
+    }
+
+    /**
+     * Floating damage numbers. They live in world space above the victim and
+     * fade out, so they scroll with the camera like everything else.
+     */
+    const damageFloaters = [];
+
+    function showDamage({ x, y, amount, crit = false } = {}) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        const value = Math.max(0, Math.round(Number(amount) || 0));
+        const label = new Text({
+            text: crit ? `${value}!` : String(value),
+            resolution: 2,
+            style: {
+                fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace",
+                fontSize: crit ? 15 : 13,
+                fontWeight: crit ? "bold" : "normal",
+                fill: crit ? 0xffd54a : 0xffffff,
+                stroke: { color: 0x000000, width: 4 },
+            },
+        });
+        label.anchor.set(0.5, 1);
+        label.position.set(x + (Math.random() * 14 - 7), y - PLAYER_RADIUS - 6);
+        fxLayer.addChild(label);
+        damageFloaters.push({ label, age: 0, life: 0.9, rise: crit ? 46 : 34 });
+    }
+
+    function updateFloaters(dt) {
+        for (let index = damageFloaters.length - 1; index >= 0; index -= 1) {
+            const item = damageFloaters[index];
+            item.age += dt;
+            const progress = item.age / item.life;
+            if (progress >= 1) {
+                if (item.label.parent) item.label.parent.removeChild(item.label);
+                item.label.destroy();
+                damageFloaters.splice(index, 1);
+                continue;
+            }
+            item.label.y -= item.rise * dt;
+            item.label.alpha = 1 - progress * progress;
+        }
+    }
+
     /**
      * @param {number} dt seconds since the previous frame
      * @param {{ x: number, y: number }} self local player position
      */
-    function render(dt, self) {
+    function render(dt, self, hidden = null, bombOverlay = null) {
         const width = app.screen.width;
         const height = app.screen.height;
         stats.canvasWidth = width;
@@ -453,6 +613,9 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
                 view.y = self.y;
                 view.root.position.set(view.x, view.y);
                 updateChampionSprite(view, now, dx, dy);
+                view.root.visible = true;
+                view.root.alpha = view.dead ? 0.35 : view.downed ? 0.8 : 1;
+                drawHealthBar(view);
                 return;
             }
             const position = samplePosition(view, target, now);
@@ -461,9 +624,19 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
                 view.y = position.y;
             }
             view.root.position.set(view.x, view.y);
-            updateChampionSprite(view, now);
+            // A unit hiding in grass (or behind a leaf canopy) is not drawn for
+            // the opposing team. Sampling keeps running while hidden, so a
+            // reveal snaps the sprite to its real position instead of leaving
+            // it where it vanished, and no hidden trail is drawn.
+            const hiddenNow = hidden && view.playerId != null && hidden.has(view.playerId);
+            view.root.visible = !hiddenNow;
+            if (!hiddenNow) updateChampionSprite(view, now);
+            view.root.alpha = view.dead ? 0.35 : view.downed ? 0.8 : 1;
+            drawHealthBar(view);
         });
 
+        drawBombOverlay(bombOverlay, now);
+        updateFloaters(dt);
         drawDebug();
         app.render();
     }
@@ -485,6 +658,8 @@ export async function createBattleView({ mount, tileSize, tileSources, backgroun
         syncPlayers,
         setDebugRoutes,
         render,
+        playSkillFx,
+        showDamage,
         destroy,
         get screen() {
             return app.screen;
@@ -564,6 +739,64 @@ function applyFacing(view, dx, dy) {
     const bucket = Math.round(angle / 45);
     const next = ((((bucket % 8) + 8) % 8) + 2) % 8;
     if (next !== view.facing) view.facing = next;
+}
+
+/** One-shot skill sheets: 6 horizontal frames of 96px, 80ms each (480ms). */
+const FX_FRAME = 96;
+const FX_COLUMNS = 6;
+const FX_FRAME_MS = 80;
+const fxSheetCache = new Map();
+
+function skillFxSheet(url) {
+    const cached = fxSheetCache.get(url);
+    if (cached) return cached;
+    const promise = loadTexture(url)
+        .then((base) => {
+            const frames = [];
+            for (let column = 0; column < FX_COLUMNS; column += 1) {
+                frames.push(new Texture({
+                    source: base.source,
+                    frame: new Rectangle(column * FX_FRAME, 0, FX_FRAME, FX_FRAME),
+                }));
+            }
+            return frames;
+        })
+        .catch((error) => {
+            console.warn(`Skill fx failed: ${url}`, error);
+            fxSheetCache.delete(url);
+            return null;
+        });
+    fxSheetCache.set(url, promise);
+    return promise;
+}
+
+/**
+ * Play a skill's 6-frame effect at a world position. `url` is the per-level
+ * sheet (e.g. /champions/fire_swordsman/fx/slash_lv1.webp); the sprite is
+ * rotated so it points along the caster's facing (east is baked in).
+ */
+function playSkillFx({ url, x, y, angle = 0 } = {}) {
+    if (!url || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    skillFxSheet(url).then((frames) => {
+        if (!frames) return;
+        const sprite = new AnimatedSprite(frames);
+        sprite.anchor.set(0.5, 0.5);
+        sprite.position.set(x, y);
+        sprite.rotation = Number(angle) || 0;
+        // animationSpeed counts frames per 60Hz tick.
+        sprite.animationSpeed = (1000 / 60) / FX_FRAME_MS;
+        sprite.loop = false;
+        fxLayer.addChild(sprite);
+        let cleaned = false;
+        const cleanup = () => {
+            if (cleaned) return;
+            cleaned = true;
+            if (sprite.parent) sprite.parent.removeChild(sprite);
+            sprite.destroy();
+        };
+        sprite.onComplete = cleanup;
+        setTimeout(cleanup, FX_FRAME_MS * FX_COLUMNS + 500);
+    });
 }
 
 function teamColor(team) {

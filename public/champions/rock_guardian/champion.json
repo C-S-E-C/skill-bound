@@ -18,6 +18,9 @@
     "weight_tile": {
       "blend": "normal"
     },
+    "quarry_split": {
+      "blend": "normal"
+    },
     "salvage_block": {
       "blend": "normal"
     },

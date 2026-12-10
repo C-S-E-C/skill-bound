@@ -1,4 +1,4 @@
-v9.1
+v9.5
 https://assets.r2.syntropica.top/globe.webp
 https://assets.r2.syntropica.top/logo/white.blank.svg
 /
@@ -1159,3 +1159,14 @@ https://assets.r2.syntropica.top/logo/white.blank.svg
 /hud/icons/seedling.webp
 /hud/icons/tide-off.webp
 /hud/icons/tide-on.webp
+/hud/resources.js
+/hud/hud-view.js
+/live/arena-fixtures.js
+/live/dynamic-fx.js
+/live/fixture-geometry.js
+/live/fx-parts.json
+/live/fx-parts.webp
+/live/grass-scenarios.js
+/live/visibility.js
+/live/quarry.js
+/live/skill-playback.js

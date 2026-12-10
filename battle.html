@@ -6,6 +6,9 @@
     <title>Battle</title>
     <link rel="stylesheet" href="/src/css/battle.css">
     <link rel="stylesheet" href="/src/css/pick.css">
+    <script src="./live/visibility.js"></script>
+    <script src="./hud/resources.js"></script>
+    <script src="./hud/hud-view.js"></script>
     <script type="module" src="/src/pages/battle.js"></script>
 </head>
 <body>
@@ -21,6 +24,10 @@
             <div id="debug-status" hidden></div>
             <div id="countdown" aria-live="assertive"></div>
 
+            <div id="hud-state" class="hud-state" hidden>
+                <div id="hud-meter" class="hud-meter"></div>
+                <p id="hud-hint" class="hud-hint"></p>
+            </div>
             <section id="inventory" aria-label="Skill slots" aria-hidden="false">
                 <button class="inventory-slot" type="button" data-slot="1" aria-label="Skill 1"><span class="slot-key">1</span><span class="slot-name"></span><span class="slot-level"></span></button>
                 <button class="inventory-slot" type="button" data-slot="2" aria-label="Skill 2"><span class="slot-key">2</span><span class="slot-name"></span><span class="slot-level"></span></button>
@@ -31,6 +38,18 @@
                 <button class="inventory-slot" type="button" data-slot="7" aria-label="Skill 7"><span class="slot-key">7</span><span class="slot-name"></span><span class="slot-level"></span></button>
                 <button class="inventory-slot" type="button" data-slot="8" aria-label="Skill 8"><span class="slot-key">8</span><span class="slot-name"></span><span class="slot-level"></span></button>
             </section>
+
+            <div id="mode-bar" hidden>
+                <span id="mode-clock">8:00</span>
+                <span id="mode-objective"></span>
+                <span id="mode-bomb-a" class="bomb-chip" hidden></span>
+                <span id="mode-bomb-b" class="bomb-chip" hidden></span>
+            </div>
+            <div id="bomb-prompt" hidden>
+                <div id="bomb-prompt-fill"></div>
+                <span id="bomb-prompt-text"></span>
+            </div>
+            <div id="bomb-banner" hidden></div>
         </main>
 
 

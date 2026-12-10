@@ -7,3 +7,4 @@ dist/
 .tool-versions
 *.md
 fire-swordsman/
+.vscode/

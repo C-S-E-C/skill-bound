@@ -333,7 +333,8 @@ class PairingHandlerClass {
     }
 
     teamSize() {
-        return Math.max(1, Math.min(4, Number(this.mode) || 1));
+        // 5 人一队用于“5v5 双向爆破”；4v4 选项仍保留但默认不显示。
+        return Math.max(1, Math.min(5, Number(this.mode) || 1));
     }
 
     maxPlayers() {
@@ -1051,7 +1052,9 @@ class PairingHandlerClass {
         sessionStorage.setItem("battlePlayers", JSON.stringify(snapshot.players || []));
         const url =
             `/battle.html?matchId=${encodeURIComponent(snapshot.roomId)}` +
-            `&battlefield=${encodeURIComponent(snapshot.battlefield || "air.map")}`;
+            `&battlefield=${encodeURIComponent(snapshot.battlefield || "air.map")}` +
+            // 5v5 队列固定进入双向爆破；其他人数保持原来的自由对局。
+            (this.teamSize() >= 5 ? "&mode=bomb" : "");
         // Direct navigation. window.open(..., "_self") can be blocked by popup
         // heuristics and silently does nothing, which looked like "START does
         // nothing".

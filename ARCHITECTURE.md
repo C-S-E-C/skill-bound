@@ -226,7 +226,8 @@ applyInitialPlayers()     → 从 sessionStorage 取本局玩家
 gameLoop(timestamp)       → requestAnimationFrame 主循环
 ```
 
-主循环每帧做三件事：`pollGamepad()` → `updateSelfMovement(dt)` → `engine.render(dt)`。
+主循环每帧：`pollGamepad()` → `updateSelfMovement(dt)` → 战斗/资源/爆破计时更新 →
+`engine.render(dt, selfState, hiddenPlayerIds, bombOverlay)`。
 
 `updateSelfMovement()` 只负责把输入方向交给 Rapier 的角色控制器，再把物理位置
 写回 `selfState`；每 `SEND_INTERVAL_MS`（20ms，50Hz）把自己位置编码成 **8 字节二进制
@@ -240,7 +241,9 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 | 层 | 实现 |
 | --- | --- |
 | 地图瓦片 | PixiJS `Sprite` 池，只保留视口内（含 1 格余量）的瓦片，相机跨格时重建 |
-| 玩家 | PixiJS `Container`（圆形 + 名字 + 延迟标签），远端位置按 45ms 快照缓冲插值/短时外推，超过 320px 视为传送 |
+| 爆破标记 | `bombLayer`（特效之上）：已安置炸弹画读秒标记、携带者头顶画“持弹”标记，标记按 key 池化复用 |
+| 玩家 | PixiJS `Container`（角色贴图 + 名字 + 延迟标签），远端位置按 45ms 快照缓冲插值/短时外推，超过 320px 视为传送；隐藏目标整棵容器不绘制 |
+| 特效 | 独立 `fxLayer`（玩家之上）：施法时播放该技能的六帧 96px 特效图，播完自动销毁 |
 | 镜头 | 平移世界容器（`world.position`），本地玩家仍由 DOM 自绘、固定在屏幕中心 |
 | 物理 | Rapier 2D：每行连续实心瓦片合并成一个 cuboid，再补四面边界墙 |
 | 玩家碰撞 | `KinematicCharacterController`，半径 14，固定 1/60s 步长，最多补 5 步/帧 |
@@ -254,13 +257,38 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 产物约 3.7MB（gzip 1.4MB）。如果以后要压体积，可换非 compat 的
 `@dimforge/rapier2d`（独立 .wasm）或用动态 `import()` 拆包。
 
+### 草丛可见性与施法特效
+
+对战页现在会**真的隐藏草丛里的敌人**，并按 1–8 键**播放所选角色该技能的特效**。
+
+- 可见性：`battle.html` 先加载 `public/live/visibility.js`（挂 `globalThis.GrassVision`），
+  `battle.js` 的 `updateVisibility()` 每帧用地图字符算 `terrainAt`（`G→grass`、`B→wall`、`W→water`，其余地面），
+  以本队为观者调用 `GrassVision.isVisible()`，把不可见的敌方 id 放进 `hiddenPlayerIds`；
+  `engine.render(dt, self, hidden)` → `view.render()` 把对应玩家整棵容器设为不可见（位置采样照常跑，
+  复现时不跳变，也不补画隐藏期间的轨迹）。自己与队友永远可见；离开草地立即重新判定。
+- 揭示：暂时没有镜子/试纸等揭示技能，`reveals` 数组留好接口——把 `world = {time, terrainAt, reveals}` 
+  交给 `isVisible()` 即可（`selftest-battle-visibility.mjs` 已覆盖揭示到期与压平草格）。
+- 施法表现：`castSkill(slot)` 查 catalog 得到技能、按 `cooldown_s[0]` 记冷却、广播
+  `skill_cast {playerId, championId, skillId, slot, x, y, angle}`（大范围广播，无需中继），
+  自己与所有 peer 用 `championSkillFxUrl()` 取 `champions/<id>/fx/<skill>_lv1.webp`（576×96 六帧、80ms/帧）
+  在世界坐标播放；施法者对本方不可见时不画（打草不暴露位置）。技能栏冷却用 `is-cooling` 遮罩 + 剩余秒数。
+- 个人资源条：`battle.html` 先加载 `./hud/resources.js` 与 `./hud/hud-view.js`。`潮量/砂量/金币`
+  三个元素的角色在技能栏上方按 `design/hud.json` 渲染资源条（`HudView.meter`），按 1–8 施放时
+  先经 `HudResources.actions()/apply()` 扣/得资源；资源不足的技能槽加 `is-unfunded` 压暗并提示原因。
+  其余元素的角色不显示资源条，只按冷却。资源只在本地结算（和特效一样，P2P 下没有权威）。
+  多形态技能（如点射/蓄力）目前只取该槽第一个可用起手，子菜单没有暴露。
+- 网络边界：这是 **P2P 网状**，没有服务端权威；隐藏只是本地不画，防不了作弊客户端。
+  素材包的正式建议（服务端按接收方过滤）要在有权威服务器后才成立。
+
 ### 当前未完成的部分
 
-- 弹道系统还没接上：Pixi 场景只有瓦片、玩家和调试三个层，没有 projectile 层。
-- 特效层是空的，`renderEffects` 一类的统计占位已随旧渲染器一起删除。
-- `Movement` 之外的战斗逻辑（伤害、血量结算）没有实现。
+- 弹道/持续特效没接：现在只有"按一下放一段六帧特效"，`public/live/dynamic-fx.js`（PixelFX，
+  按世界坐标生成链/带状/区域指令）仍是参考实现，需要事件系统驱动（起手/命中/结束阶段）。
+- 战斗逻辑（伤害、血量、死亡）没有实现；技能只广播表现，不结算数值。
+- `public/hud/` 只接了个人资源条；敌人头顶血条/药色标记、场上物件（火种/幼苗/正负极钉）还没接，
+  需要战斗结算事件（命中/死亡/状态到期）才能驱动。`hud-view.js` 的 `enemyVisible` 回调可接 `GrassVision` 但没接。
 
-所以现在的对战页实际能跑的是"选角 + 移动 + 同步 + 校验"，不是完整的战斗。
+所以现在的对战页能跑的是"选角 + 移动 + 同步 + 校验 + 草丛可见性 + 施法表现 + 个人资源条"，不是完整的战斗。
 
 ### `pair.js`：匹配
 
@@ -304,6 +332,49 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 - **角色贴图**：`src/battle/view.js` 读 `champions/<id>/character/walk.webp`（4 列 × 8 行 × 64px，
   行序 N/NE/E/SE/S/SW/W/NW），按移动方向选行、110ms 循环 4 帧，停下用首帧；加载失败保留原圆形。
 
+### 战斗计算（技能伤害 / 倒地 / 救援）
+
+技能即武器：没有独立普攻，施放 `castSkill(slot)` 时用 `src/battle/combat.js` 的纯函数结算。
+
+- **数值**：伤害取 catalog `damage_sample.values[0]`（Lv.1；四级数值已在表里），
+  治疗/增益类 `damages_enemies:false`、伤害为 0。生命取 `base_stats.max_hp`（900–1580）。
+- **命中形状**：`line/wall/trail`（射线+半宽）、`cone`（90° 扇面）、`self/circle`（半径）、
+  `target`（最近敌人）、`bounce`（最近敌人后按 6 格链到最多 4 个）、`placed/teleport`（落点小圆）。
+- **结算**：施放者本地先算命中，把 `hits:[{id,amount,crit}]` 随 `skill_cast` 广播；每个客户端按同一形状
+  本地重算**验算**（不一致只写日志），但自己是否被命中以施放者 claim 为准——连续暴击只有施放者知道。
+  连续命中第 4 次暴击 ×2、落空清零。
+- **倒地 / 死亡 / 复活**：HP 归零 → 倒地 30s（不能移动/施放/被命中）；队友在 1 格内**站定按住 F 8s**
+  救起（回 40% 血）；无人救援则阵亡，10s 后回出生点满血复活。技能不可掉落，死亡不掉技能。
+  状态走 `damage` / `rescued` 消息同步，远端按消息更新血条与倒地表现。
+- **表现**：`view.js` 头顶血条（绿→黄→红）、伤害飘字（暴击金色加大）、倒地/死亡半透明；
+  `engine.showDamage()` 透传。`scripts/selftest-combat.mjs` 覆盖 20 个命中/暴击场景。
+- **限制**：草丛隐身只挡渲染、不挡伤害；范围/伤害的等级切换还没做 UI，统一按 Lv.1；冷却也用 Lv.1 秒数。
+
+### 5v5 双向爆破（`?mode=bomb`）
+
+`battle.html?mode=bomb`（或 `demolition`）开启爆破模式；不加参数仍是原来的自由对局，
+所以两种玩法共用同一个页面和网络层。组队页选 5 VS 5 时 `pair.js` 的 `startBattle()`
+会自动带上 `mode=bomb`（`teamSize()` 上限已放到 5）。
+
+- **规则状态机**：`src/battle/bomb-mode.js` 是纯函数（不碰 DOM、不自己计时），
+  时长集中在 `BOMB_RULES`：安置 5s、拆除 10s、引爆 60s、对局 8min、复活 12s、
+  拆除后 12s 回台座；命中判定“恰好拆完算成功”（`clock <= fuseEndsAt`）。
+  `scripts/selftest-bomb-mode.mjs` 覆盖 33 个场景（拾取/掉落/水中挪位/安置/加时/
+  拆除/回台座/先爆先赢/同时爆平局/8 分钟判平）。
+- **基地与台座**：`public/maps/bases.json` 给每张图配 `spawn`（出生室，仅本队可进）
+  与 `plant`（安置区）两个 5×5 区域；台座 = 出生室中心，复活点也改到这里。
+  敌人闯进出生室会被 `updateSelfMovement` 退回原位置，且在出生室内不能施法。
+- **交互（F）**：优先级 放下 → 拾取 → 开始安置 → 开始拆除。安置/拆除都是“按住读条”，
+  松开 F、移动、阵亡、被打断都会清零；拆除要求 1.6 格内且连线无实墙。
+- **同步**：只广播离散动作 `bomb_event`（`pickup`/`drop`/`plant`/`defuse`/`end`），
+  接收端用同一个状态机重放。所有时间都传“持续时间”而不是绝对时间戳，
+  因为各端 `battleClock` 不同步；先到引爆时刻的客户端广播 `end`，避免各端显示不同胜负。
+- **HUD 与表现**：`#mode-bar`（对局时钟、目标提示、双方炸弹倒计时）、`#bomb-prompt`
+  （交互读条）、`#bomb-banner`（安置/拆除/爆炸提示）；`view.js` 在 `bombLayer` 上
+  画已安置炸弹的读秒标记和携带者的“持弹”标记（敌人被草丛隐藏时标记也隐藏）。
+- **限制**：普通伤害不打断安拆（规则页首测设定）；复活时间 12s 只对爆破模式生效；
+  团灭不判负，胜负只看基地是否被炸。
+
 ## 数据文件
 
 | 文件 | 作用 |
@@ -312,12 +383,14 @@ gameLoop(timestamp)       → requestAnimationFrame 主循环
 | `public/dynamic.json` | 运行时配置（汇率、服务器地址、缓存版本号）。 |
 | `public/maps/*.map` | 地图，纯文本按行字符：`A` 地面、`G` 草丛、`W` 水、`B` 阻挡。100 行 × 100 字符，行宽必须一致；作者附在末尾的署名行（`MAP BY ...`）按元数据忽略，不会变成第 101 行。 |
 | `public/maps/index.json` | 地图索引。 |
-| `public/data/skill-catalog.json` | **角色技能表（唯一来源）**：15 角色 × 8 技能（`slot` 1–8，8 号为终极技），每个技能四级数值、冷却、范围、`shape`、`blend`、`mechanics`/`details`/`audit`/`growth`/`terrain`/`team_*`，以及角色生命/移速/`glossary`。2.0 起用 `slot` 取代旧 `ultimate` 字段。 |
+| `public/maps/bases.json` | 爆破模式的出生室与安置区：每张图 `A/B` 各 `spawn`/`plant`，`[x, y, w, h]`（格）。缺配置时 `battle.js` 会扫 5×5 全可走块兜底。 |
+| `public/data/skill-catalog.json` | **角色技能表（唯一来源）**：15 角色 × 8 技能（`slot` 1–8，8 号为终极技），每个技能四级数值、冷却、范围、`shape`、`blend`、`mechanics`/`details`/`audit`/`growth`/`terrain`/`team_*`，以及角色生命/移速/`glossary`。2.0 起用 `slot` 取代旧 `ultimate` 字段；3.0 每个技能新增 `fx_binding`（特效挂点/阶段）、`world_fx`（世界表现说明），部分技能有 `vision_effect`（草丛/叶幕可见性），与 `design/fx-bindings.json` 对应。sb1.0 只调了 `rock_guardian` 的 `quarry_split`（`blend: normal`，`audit.fx` 改为地裂缝描述），并新增 `design/preview-camera.json`（图鉴演练镜头）。 |
 | `public/data/skills.json` | 旧版"15 元素 × 5 技能"设计表（来自 `玩法.md`），保留作设计参考，**不再是角色技能来源**。 |
-| `public/champions/` | 15 个角色素材包，全部**无损 WebP**：`<id>/character/{walk.webp,idle/*.webp}`、`icons/` 32 张、`fx/` 32 张、`champion.json`；`index.json` 是选人顺序。每个角色 74 个文件，共 1110 个（749KB）。格式见 [change_effects.md](change_effects.md)。 |
+| `public/champions/` | 15 个角色素材包，全部**无损 WebP**：`<id>/character/{walk.webp,idle/*.webp}`、`icons/` 32 张、`fx/` 32 张、`champion.json`；`index.json` 是选人顺序。每个角色 74 个文件，共 1110 个（758KB）。格式见 [change_effects.md](change_effects.md)。 |
 | `preview.html`（根目录） | 图鉴：切角色/技能、对比四级、范围标尺、反复看特效。开发工具，双击打开，不参与构建。 |
-| `public/hud/` | 局内状态 HUD：`atlas.webp`+`atlas.json`（96×32，12 帧）、`icons/` 12 张 16×16 无损 WebP、`hud.json` 配置、`hud-view.js` / `resources.js` / `world.js` / `hud.css`（以 `<script>` 方式加载，挂到 `window.HudResources` / `HudWorld` / `HudView`）。 |
-| `design/` | 出包说明与设计数据：`README.txt` / `validation.txt` / `skill-catalog.json`（源）/ `hud.json` / `terrain-rules.json` / `art-review.json` / `team-balance.json`。 |
+| `public/hud/` | 局内状态 HUD：`atlas.webp`+`atlas.json`（96×32，12 帧）、`icons/` 12 张 16×16 无损 WebP、`hud.json` 配置、`hud-view.js` / `resources.js` / `world.js` / `hud.css`（以 `<script>` 方式加载，挂到 `window.HudResources` / `HudWorld` / `HudView`）。3.0 的 `world.js` 训练场只绘制本队已揭示的敌人（`enemyVisible` 可注入 `GrassVision.isVisible`）。 |
+| `public/live/` | 特效/可见性实现：**`visibility.js` 已接入 battle（草丛遮蔽）**；`dynamic-fx.js`（PixelFX，按世界坐标生成链/带状/区域绘制指令）、`quarry.js`（地裂线几何，需在 `dynamic-fx.js` 之前加载）、`skill-playback.js`（图鉴用施放 storyboard，仅离线演示、不结算数值）与 `fx-parts.webp`+`fx-parts.json`（96×96 六帧粒子图集）仍是参考实现，尚未接入战斗；`arena-fixtures.js`/`fixture-geometry.js`/`grass-scenarios.js` 是练习用场景；`接入说明.md`/`草丛接入.md` 是规则文档。 |
+| `design/` | 出包说明与设计数据：`README.txt` / `validation.txt` / `skill-catalog.json`（源）/ `hud.json` / `terrain-rules.json` / `art-review.json` / `team-balance.json` / `fx-bindings.json`（120 招的阶段/挂点/可见条件）/ `preview-camera.json` / `preview-pixel-audit.json`。 |
 | `scripts/check-champion.mjs` | 素材包校验器：PNG 走逐格像素检查（空帧/安全边/步态/八边形/强度曲线），WebP 走尺寸/格式/结构检查；两种模式都校验 catalog 字段。 |
 | `scripts/png-to-webp.py` | 把角色贴图无损转成 WebP（逐像素比对），供交付时转码。 |
 | `public/lang/*.css` | 每个语言一份样式表，由 `translate.js` 按需注入，不是 JS 文案表。 |

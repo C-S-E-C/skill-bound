@@ -9,9 +9,26 @@ import { createChampionPick, PICK_MESSAGE_TYPES } from "../battle/champion-pick.
 import {
     championById,
     championPortraitUrl,
+    championSkillFxUrl,
     championSkillIconUrl,
     loadChampionCatalog,
 } from "../battle/champions.js";
+import { COMBAT_LEVEL, resolveSkillHits } from "../battle/combat.js";
+import {
+    BOMB_RULES,
+    bombStateLabel,
+    canPlantNow,
+    createBombMatch,
+    defuseBomb,
+    dropBomb,
+    fuseRemaining,
+    matchRemaining,
+    otherSide,
+    pickUp,
+    plantBomb,
+    relocateBomb,
+    tickBombMatch,
+} from "../battle/bomb-mode.js";
 
 let TILE_SIZE = 32;
 const DEFAULT_MAP = "air.map";
@@ -33,6 +50,21 @@ const WATER_SPEED_MULTIPLIER = 0.6;
 const PLAYER_HITBOX_RADIUS = 14;
 const PLAYER_HITBOX_RADIUS_SQUARED =
     PLAYER_HITBOX_RADIUS * PLAYER_HITBOX_RADIUS;
+/**
+ * Combat numbers the catalog does not carry: downed window (玩法.md: 30s),
+ * rescue hold (8s, one tile, rescuer must stand still), respawn after death
+ * (10s; skills are no longer droppable, so death only costs time) and the
+ * revived share of max HP.
+ */
+const COMBAT_DOWNED_SECONDS = 30;
+const COMBAT_RESCUE_SECONDS = 8;
+const COMBAT_RESCUE_RANGE = TILE_SIZE;
+const COMBAT_RESPAWN_SECONDS = 10;
+const COMBAT_REVIVE_HP_RATIO = 0.4;
+const COMBAT_MESSAGE_TYPE = "damage";
+const BOMB_MODE_MESSAGE_TYPE = "bomb_event";
+/** `?mode=bomb`（或 demolition）开启 5v5 双向爆破。 */
+let bombMode = false;
 const BLOCK_TILE = "B";
 const BATTLE_PROTOCOL = "skillbound.battle.v1";
 /**
@@ -82,6 +114,21 @@ let sessionMismatchLogged = false;
 let battlefield = DEFAULT_MAP;
 let SelfUpdaateMessageCount = 0;
 let mapRows = [];
+/** Monotonic match clock (seconds). Grass reveals and skill cooldowns use it. */
+let battleClock = 0;
+/** Player ids the local viewer must not see this frame (hidden in grass). */
+const hiddenPlayerIds = new Set();
+/** slot -> match second when that skill is castable again. */
+const skillCooldowns = new Map();
+
+/**
+ * 局内个人资源（潮量 / 砂量 / 金币）。只有这三个元素的角色有资源条，规则来自
+ * design/hud.json，运行时代码在 public/hud/resources.js；其余角色只按冷却。
+ */
+const HUD_RESOURCE_ELEMENTS = new Set(["water", "sand", "gold"]);
+let hudState = null; // { element, state }
+let hudHintTimer = 0;
+const cooldownTimers = new Map();
 let mapWidth = 100;
 let mapHeight = 100;
 
@@ -161,6 +208,18 @@ const dom = {
     pickRoster: null,
     pickConfirm: null,
     pickHint: null,
+    hudState: null,
+    hudMeter: null,
+    hudHint: null,
+    modeBar: null,
+    modeClock: null,
+    modeObjective: null,
+    modeBombA: null,
+    modeBombB: null,
+    bombPrompt: null,
+    bombPromptFill: null,
+    bombPromptText: null,
+    bombBanner: null,
 };
 
 const inventoryState = {
@@ -186,6 +245,33 @@ const championPickState = {
 };
 /** playerId -> championId, kept across roster snapshots. */
 const championByPlayer = new Map();
+
+/**
+ * Combat runtime that is not per-player: crit streaks per attacker, the local
+ * rescue hold and each player's spawn point. Health itself lives on the
+ * player records so roster snapshots and the renderer read the same numbers.
+ */
+const skillCombat = {
+    ready: false,
+    streak: new Map(), // attackerId -> consecutive hits
+    rescue: { targetId: null, progress: 0 },
+    spawns: new Map(), // playerId -> { x, y }
+};
+
+/**
+ * 5v5 双向爆破 runtime。规则计算在 src/battle/bomb-mode.js 里，这里只保存
+ * 本地的安置/拆除读条、台座区域和 HUD 状态。
+ */
+const bombState = {
+    ready: false,
+    zones: null, // { A: { spawn, plant }, B: { spawn, plant } } in world px
+    match: null,
+    plant: { active: false, progress: 0, startedAt: 0 },
+    defuse: { active: false, progress: 0, targetSide: null, anchorX: 0, anchorY: 0 },
+    busy: false,
+    finished: false,
+    bannerTimer: null,
+};
 
 const gamepadState = {
     leftX: 0,
@@ -215,6 +301,9 @@ async function init() {
         params.get("battlefield") ||
         sessionStorage.getItem("battlefield") ||
         DEFAULT_MAP;
+
+    const modeParam = String(params.get("mode") || "").toLowerCase();
+    bombMode = modeParam === "bomb" || modeParam === "demolition";
 
     if (!myId || !sessionId) {
         setStatus("Missing user/session id. Back to pair...");
@@ -250,6 +339,7 @@ async function init() {
     battleRenderStats = engine.stats;
 
     await loadMap(battlefield);
+    if (bombMode) await loadBaseZones(battlefield);
     await connectBattleWebRTC();
     bindEvents();
     // Draw the local player before the first frame: it lives in the Pixi world
@@ -276,6 +366,18 @@ function cacheDom() {
     dom.pickRoster = document.getElementById("pick-roster");
     dom.pickConfirm = document.getElementById("pick-confirm");
     dom.pickHint = document.getElementById("pick-hint");
+    dom.hudState = document.getElementById("hud-state");
+    dom.hudMeter = document.getElementById("hud-meter");
+    dom.hudHint = document.getElementById("hud-hint");
+    dom.modeBar = document.getElementById("mode-bar");
+    dom.modeClock = document.getElementById("mode-clock");
+    dom.modeObjective = document.getElementById("mode-objective");
+    dom.modeBombA = document.getElementById("mode-bomb-a");
+    dom.modeBombB = document.getElementById("mode-bomb-b");
+    dom.bombPrompt = document.getElementById("bomb-prompt");
+    dom.bombPromptFill = document.getElementById("bomb-prompt-fill");
+    dom.bombPromptText = document.getElementById("bomb-prompt-text");
+    dom.bombBanner = document.getElementById("bomb-banner");
 }
 
 /** The local player is drawn by PixiJS now; the DOM label is optional. */
@@ -287,8 +389,18 @@ function bindEvents() {
     bindInventoryEvents();
     bindGamepadEvents();
 
+    window.addEventListener("keyup", (e) => {
+        if (bombMode && (e.key === "f" || e.key === "F")) cancelBombInteraction();
+    });
+
     window.addEventListener("keydown", (e) => {
+        if (e.key.toLowerCase() === "f" && !e.repeat) bombInteractPress();
         if (handleInventoryKey(e)) return;
+        if (SKILL_CAST_KEYS.has(e.key) && !e.repeat) {
+            e.preventDefault();
+            castSkill(Number(e.key));
+            return;
+        }
         if (e.key === "F3") {
             e.preventDefault();
             debugState.enabled = !debugState.enabled;
@@ -614,6 +726,76 @@ function renderSkillSlots(championId) {
     dom.inventory.classList.add("is-visible");
     dom.inventory.setAttribute("aria-hidden", "false");
     if (dom.championLabel) dom.championLabel.textContent = champion ? champion.nameZh : "";
+    initResourceHud(championId);
+}
+
+function hudIcon(name) {
+    return `./hud/icons/${name}.webp`;
+}
+
+/** 有资源条的角色建状态；其余角色隐藏资源条。 */
+function initResourceHud(championId) {
+    const champion = championById(championPickState.catalog, championId);
+    const element = champion?.element || null;
+    const supported = HUD_RESOURCE_ELEMENTS.has(element) && globalThis.HudResources;
+    hudState = supported ? { element, state: globalThis.HudResources.create(element) } : null;
+    if (dom.hudState) dom.hudState.hidden = !hudState;
+    renderResourceHud();
+    refreshSlotFunding();
+}
+
+function renderResourceHud() {
+    if (!hudState || !dom.hudMeter) return;
+    if (globalThis.HudView?.meter) {
+        globalThis.HudView.meter(dom.hudMeter, hudState.state, hudIcon);
+    }
+}
+
+/** 提示条；2.4 秒后自动收起，避免长期挡住画面。 */
+function setHudHint(text) {
+    if (!dom.hudHint) return;
+    dom.hudHint.textContent = text || "";
+    clearTimeout(hudHintTimer);
+    if (text) {
+        hudHintTimer = setTimeout(() => {
+            if (dom.hudHint) dom.hudHint.textContent = "";
+        }, 2400);
+    }
+}
+
+/** 资源不足的技能槽压暗（有冷却时冷却遮罩优先，CSS 里两者叠加）。 */
+function refreshSlotFunding() {
+    if (!dom.inventory) return;
+    dom.inventory.querySelectorAll(".inventory-slot").forEach((button) => {
+        const slot = Number(button.dataset.slot || 0);
+        let funded = true;
+        let hint = "";
+        if (hudState && globalThis.HudResources) {
+            const state = globalThis.HudResources.slotState(hudState.state, slot);
+            funded = state.usable;
+            hint = state.hint || "";
+        }
+        button.classList.toggle("is-unfunded", !funded);
+        if (!funded && hint) button.title = hint;
+    });
+}
+
+/** 施放前扣/得资源；资源不足返回 false（不广播、不放特效）。 */
+function spendResourceForCast(slot) {
+    if (!hudState) return true;
+    const R = globalThis.HudResources;
+    const actions = R.actions(hudState.state, slot);
+    const cast = actions.find((action) => action.phase === "cast" && action.enabled);
+    if (!cast) {
+        const why = actions.find((action) => action.phase === "cast")?.why || "资源不足";
+        setHudHint(why);
+        return false;
+    }
+    const result = R.apply(hudState.state, cast.id, { level: 1, rank: 1 });
+    if (result) log(`Resource ${hudState.element}: ${result}`);
+    renderResourceHud();
+    refreshSlotFunding();
+    return true;
 }
 
 async function beginChampionPick() {
@@ -930,6 +1112,8 @@ function beginAutomaticStart() {
         countdownTimer = null;
         countdownActive = false;
         started = true;
+        initCombatState();
+        if (bombMode) startBombMatch();
         if (dom.countdown) dom.countdown.textContent = "GO";
         battleSend({ type: "game_start", state: buildGameState() });
         setStatus("Battle started");
@@ -1188,6 +1372,8 @@ function handleMessage(msg, envelope = null) {
         countdownTimer = null;
         if (dom.countdown) dom.countdown.textContent = "GO";
         if (msg.state) applyGameState(msg.state);
+        initCombatState();
+        if (bombMode) startBombMatch();
         setStatus("Battle started");
         log("Game started.");
         setTimeout(() => {
@@ -1203,6 +1389,26 @@ function handleMessage(msg, envelope = null) {
 
     if (msg.type === "player_update" && msg.player) {
         updateSinglePlayer(msg.player, envelope);
+        return;
+    }
+
+    if (msg.type === BOMB_MODE_MESSAGE_TYPE) {
+        handleBombEvent(msg);
+        return;
+    }
+
+    if (msg.type === "skill_cast" && msg.playerId) {
+        handleSkillCast(msg);
+        return;
+    }
+
+    if (msg.type === COMBAT_MESSAGE_TYPE && msg.playerId) {
+        applyRemoteDamage(msg);
+        return;
+    }
+
+    if (msg.type === "rescued" && msg.playerId) {
+        applyRescued(msg);
         return;
     }
 
@@ -1274,16 +1480,24 @@ function applyGameState(state) {
 
     Object.values(rawPlayers).forEach((p) => {
         const pos = readPlayerPos(p);
+        const id = String(p.id || p.userId || "");
+        // A roster snapshot may not carry combat fields (the older state shape
+        // had none); fall back to the live record so hp is never wiped.
+        const existing = players.get(id);
         const record = {
-            id: String(p.id || p.userId || ""),
+            id,
             name: String(p.name || p.playerName || p.id || "PLAYER"),
             team: p.team || "A",
             x: pos.x,
             y: pos.y,
-            hp: p.hp,
-            maxHp: p.max_hp,
+            hp: Number.isFinite(Number(p.hp)) ? Number(p.hp) : (existing?.hp ?? null),
+            maxHp: Number(p.max_hp ?? p.maxHp) > 0 ? Number(p.max_hp ?? p.maxHp) : (existing?.maxHp ?? null),
+            downed: p.downed === true,
+            dead: !!(p.dead || p.is_dead || p.isDead),
+            downedUntil: Number(p.downedUntil) || existing?.downedUntil || 0,
+            respawnAt: Number(p.respawnAt) || existing?.respawnAt || 0,
             isDead: !!(p.is_dead || p.isDead),
-            champion: p.champion || championByPlayer.get(String(p.id || p.userId || "")) || null,
+            champion: p.champion || championByPlayer.get(id) || null,
         };
 
         if (!record.id) return;
@@ -1293,7 +1507,12 @@ function applyGameState(state) {
         if (record.id === String(myId)) {
             // The server can echo slightly stale self positions; throttle correction so local movement stays responsive.
             if (SelfUpdaateMessageCount % 10 === 0) {
-                selfState = { ...selfState, ...record };
+                selfState = {
+                    ...selfState,
+                    ...record,
+                    hp: Number.isFinite(Number(record.hp)) ? record.hp : selfState.hp,
+                    maxHp: Number(record.maxHp) || selfState.maxHp,
+                };
                 const corrected = engine?.teleportIfFar(selfState.x, selfState.y);
                 if (corrected) {
                     selfState.x = corrected.x;
@@ -1601,7 +1820,19 @@ function gameLoop(timestamp) {
     lastFrameTime = timestamp;
     pollGamepad();
     updateSelfMovement(dt, timestamp);
-    engine?.render(dt, selfState);
+    battleClock += Math.min(dt, 0.25);
+    if (started && !skillCombat.ready) initCombatState();
+    updateCombatTimers(dt);
+    if (bombMode) updateBombState(dt);
+    if (hudState && started && globalThis.HudResources) {
+        const messages = globalThis.HudResources.tick(hudState.state, dt);
+        if (messages && messages.length) {
+            renderResourceHud();
+            refreshSlotFunding();
+        }
+    }
+    updateVisibility();
+    engine?.render(dt, selfState, hiddenPlayerIds, buildBombOverlay());
 
     frameStats.frameMs = performance.now() - frameStartedAt;
     frameStats.frames += 1;
@@ -1620,14 +1851,18 @@ function updateSelfMovement(dt, now) {
     // The world is visible behind the pick overlay; freeze the character so a
     // player cannot walk around (or send position frames) before the match.
     if (championPickState.active) return;
+    if (selfState.downed || selfState.dead) return;
+    if (bombState.match?.over) return;
     const dir = getInputDirection();
     const moving = dir.dx !== 0 || dir.dy !== 0;
+    if (moving) selfState.facing = Math.atan2(dir.dy, dir.dx);
     const directionChanged =
         dir.dx !== lastSentDirection.dx || dir.dy !== lastSentDirection.dy;
 
     // Rapier's character controller owns collision: it slides along walls and
     // runs at a fixed 60Hz regardless of the render frame rate. selfState is
     // just the mirror the netcode reads.
+    const previous = { x: selfState.x, y: selfState.y };
     const position = engine.stepPlayer(
         dt,
         dir.dx,
@@ -1636,6 +1871,21 @@ function updateSelfMovement(dt, now) {
     );
     selfState.x = position.x;
     selfState.y = position.y;
+
+    // 安置 / 拆除读条会被移动打断（规则页：主动移动会清零进度）。
+    if (bombMode && moving && (bombState.plant.active || bombState.defuse.active)) {
+        cancelBombInteraction();
+    }
+
+    // 出生室只允许本队进入：物理引擎不知道规则，所以在移动后把闯入者退回去。
+    if (bombMode && bombState.match) {
+        const forbidden = enemySpawnZone();
+        if (forbidden && pointInZone(selfState.x, selfState.y, forbidden)) {
+            selfState.x = previous.x;
+            selfState.y = previous.y;
+            engine.teleport(previous.x, previous.y);
+        }
+    }
 
     // Send while moving, plus one extra frame on the transition to idle so
     // remote players stop exactly where we did. A direction change is sent
@@ -1976,6 +2226,1064 @@ function getMapCellByWorld(worldX, worldY) {
     return getMapCell(tileX, tileY);
 }
 
+/** Map a tile code onto the vocabulary GrassVision expects. */
+function terrainAt(tileX, tileY) {
+    const cell = getMapCell(tileX, tileY);
+    if (cell === "G") return "grass";
+    if (cell === "B") return "wall";
+    if (cell === "W") return "water";
+    return "ground";
+}
+
+/**
+ * Recompute which enemy units are hidden under grass for the local viewer.
+ * Own team is always visible; an enemy standing on a grass tile is hidden
+ * until a reveal effect marks them (same rule as the design demo pages).
+ * With no server in the mesh this is a rendering-side rule: it stops the
+ * local client drawing hidden enemies, it cannot stop a cheating peer.
+ */
+function updateVisibility() {
+    hiddenPlayerIds.clear();
+    const vision = globalThis.GrassVision;
+    if (!vision || !started) return;
+    const world = { time: battleClock, terrainAt };
+    const viewer = { team: selfState.team || "A" };
+    for (const [id, player] of players) {
+        if (String(id) === String(myId)) continue;
+        if (player.team != null && player.team === viewer.team) continue;
+        if (!vision.isVisible(viewer, player, world)) {
+            hiddenPlayerIds.add(String(id));
+        }
+    }
+}
+
+const SKILL_CAST_KEYS = new Set(["1", "2", "3", "4", "5", "6", "7", "8"]);
+
+/** Cast the skill in `slot`: broadcast once, then play its six-frame effect. */
+function castSkill(slot) {
+    if (!started || championPickState.active) return false;
+    // Downed/dead players cannot cast; revive is the only action then.
+    if (selfState.downed || selfState.dead) return false;
+    if (bombState.match?.over) return false;
+    // 出生室内不能向外攻击（规则页第 1 条）。
+    if (bombMode && inOwnSpawn()) return false;
+    const championId = championByPlayer.get(String(myId)) || selfState.champion;
+    if (!championId) return false;
+    const champion = championById(championPickState.catalog, championId);
+    const skill = (champion?.skills || []).find((entry) => Number(entry.slot) === slot);
+    if (!skill) return false;
+    const readyAt = skillCooldowns.get(slot) || 0;
+    if (battleClock < readyAt) return false;
+    if (!spendResourceForCast(slot)) return false;
+    const cooldown = Number(skill.cooldown_s?.[0] ?? 0);
+    skillCooldowns.set(slot, battleClock + cooldown);
+    const cast = {
+        type: "skill_cast",
+        playerId: String(myId),
+        championId,
+        skillId: skill.id,
+        slot,
+        x: selfState.x,
+        y: selfState.y,
+        angle: Number.isFinite(Number(selfState.facing)) ? Number(selfState.facing) : 0,
+    };
+    // Resolve before broadcasting: the claim (with the crit streak the caster
+    // alone can know) travels with the cast, so every victim applies exactly
+    // the damage the caster computed while still recomputing the shape locally.
+    const resolved = resolveSkillHits(
+        { x: cast.x, y: cast.y, angle: cast.angle, team: selfState.team },
+        skill,
+        [...players.values()],
+        {
+            tileSize: TILE_SIZE,
+            level: COMBAT_LEVEL,
+            streak: skillCombat.streak.get(String(myId)) || 0,
+            targetRadius: PLAYER_HITBOX_RADIUS,
+        },
+    );
+    skillCombat.streak.set(String(myId), resolved.streak);
+    cast.level = COMBAT_LEVEL;
+    cast.hits = resolved.hits.map((hit) => ({
+        id: hit.id,
+        amount: hit.amount,
+        crit: hit.crit,
+    }));
+    battleSend(cast);
+    playSkillCast(cast);
+    applyOwnCastHits(cast);
+    markSlotCooling(slot, cooldown);
+    log(`Cast ${skill.id} (slot ${slot})`);
+    return true;
+}
+
+function playSkillCast(cast) {
+    if (!cast || !cast.championId || !cast.skillId) return;
+    // An effect drawn at a hidden caster's position would leak the very
+    // location the grass is meant to hide (design rule: attacking from grass
+    // does not reveal you). Authority still resolves the cast; only the local
+    // drawing step is skipped.
+    if (cast.playerId != null && hiddenPlayerIds.has(String(cast.playerId))) return;
+    const x = Number(cast.x);
+    const y = Number(cast.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    engine?.playSkillFx({
+        url: championSkillFxUrl(cast.championId, cast.skillId, 1),
+        x,
+        y,
+        angle: Number(cast.angle) || 0,
+    });
+}
+
+/* ============================================
+   Combat: health, downed / rescue / respawn, damage application.
+   ============================================ */
+
+function championMaxHp(championId) {
+    const champion = championById(championPickState.catalog, championId || selfState.champion);
+    const hp = Number(champion?.base_stats?.max_hp);
+    return Number.isFinite(hp) && hp > 0 ? hp : 1000;
+}
+
+function findSkill(championId, skillId) {
+    const champion = championById(championPickState.catalog, championId);
+    return (champion?.skills || []).find((skill) => skill.id === skillId) || null;
+}
+
+function initCombatState() {
+    if (!started || skillCombat.ready) return;
+    skillCombat.ready = true;
+    skillCombat.spawns.clear();
+    players.forEach((record, id) => {
+        const max = Number(record.maxHp) > 0 ? Number(record.maxHp) : championMaxHp(record.champion);
+        record.maxHp = max;
+        if (record.hp == null) record.hp = max;
+        record.downed = !!record.downed;
+        record.dead = !!record.dead || !!record.isDead;
+        skillCombat.spawns.set(String(id), { x: Number(record.x) || 0, y: Number(record.y) || 0 });
+    });
+    const self = players.get(String(myId));
+    if (self) {
+        selfState.hp = Number(self.hp);
+        selfState.maxHp = Number(self.maxHp);
+        selfState.downed = !!self.downed;
+        selfState.dead = !!self.dead;
+    }
+    renderPlayers();
+}
+
+/** Damage numbers above everyone else a local cast hit has been claimed to hit. */
+function applyOwnCastHits(cast) {
+    const hits = Array.isArray(cast.hits) ? cast.hits : [];
+    for (const hit of hits) {
+        if (String(hit.id) === String(myId)) continue;
+        const target = players.get(String(hit.id));
+        if (target) {
+            engine?.showDamage?.({ x: target.x, y: target.y, amount: hit.amount, crit: hit.crit });
+        }
+    }
+}
+
+function damageSelf(amount, sourceId = null, crit = false) {
+    if (!started || !skillCombat.ready) return;
+    if (selfState.dead || selfState.downed) return;
+    const max = Number(selfState.maxHp) || championMaxHp(selfState.champion);
+    selfState.maxHp = max;
+    const hp = Math.max(0, (Number(selfState.hp) || 0) - Math.max(0, Number(amount) || 0));
+    selfState.hp = hp;
+    const record = players.get(String(myId));
+    if (record) {
+        record.hp = hp;
+        record.maxHp = max;
+    }
+    engine?.showDamage?.({
+        x: selfState.x,
+        y: selfState.y,
+        amount: Math.max(0, Number(amount) || 0),
+        crit: crit === true,
+    });
+    if (hp <= 0) {
+        enterDowned(sourceId);
+    } else {
+        broadcastCombatState();
+    }
+    renderPlayers();
+}
+
+function enterDowned(sourceId) {
+    if (bombMode) dropCarriedBomb();
+    selfState.hp = 0;
+    selfState.downed = true;
+    selfState.downedUntil = battleClock + COMBAT_DOWNED_SECONDS;
+    selfState.downedBy = sourceId == null ? null : String(sourceId);
+    const record = players.get(String(myId));
+    if (record) {
+        record.hp = 0;
+        record.downed = true;
+        record.downedUntil = selfState.downedUntil;
+    }
+    broadcastCombatState();
+    setHudHint("你被击倒了：队友靠近按住 F 救起，否则 30 秒后阵亡");
+}
+
+function broadcastCombatState() {
+    battleSend({
+        type: COMBAT_MESSAGE_TYPE,
+        playerId: String(myId),
+        hp: Number(selfState.hp) || 0,
+        maxHp: Number(selfState.maxHp) || championMaxHp(selfState.champion),
+        downed: !!selfState.downed,
+        dead: !!selfState.dead,
+        downedUntil: Number(selfState.downedUntil) || 0,
+        respawnAt: Number(selfState.respawnAt) || 0,
+    });
+}
+
+function applyRemoteDamage(msg) {
+    const id = String(msg.playerId);
+    if (id === String(myId)) return;
+    const record = players.get(id);
+    if (!record) return;
+    if (Number.isFinite(Number(msg.hp))) record.hp = Math.max(0, Number(msg.hp));
+    if (Number(msg.maxHp) > 0) record.maxHp = Number(msg.maxHp);
+    record.downed = !!msg.downed;
+    record.dead = !!msg.dead;
+    record.downedUntil = Number(msg.downedUntil) || 0;
+    record.respawnAt = Number(msg.respawnAt) || 0;
+    renderPlayers();
+}
+
+/**
+ * A remote cast: recompute the shape locally ("everyone calculates"), but let
+ * the claim decide whether *we* were hit — only the caster knows its crit
+ * streak, so its amount is authoritative for the victim.
+ */
+function handleSkillCast(cast) {
+    const caster = players.get(String(cast.playerId));
+    const skill = findSkill(cast.championId, cast.skillId);
+    const claimed = Array.isArray(cast.hits)
+        ? cast.hits.map((hit) => ({
+            id: String(hit.id),
+            amount: Math.max(0, Number(hit.amount) || 0),
+            crit: !!hit.crit,
+        }))
+        : [];
+    if (skill && caster) {
+        const resolved = resolveSkillHits(
+            {
+                x: Number(cast.x) || 0,
+                y: Number(cast.y) || 0,
+                angle: Number(cast.angle) || 0,
+                team: caster.team,
+            },
+            skill,
+            [...players.values()],
+            {
+                tileSize: TILE_SIZE,
+                level: Number(cast.level) || COMBAT_LEVEL,
+                streak: skillCombat.streak.get(String(cast.playerId)) || 0,
+                targetRadius: PLAYER_HITBOX_RADIUS,
+            },
+        );
+        skillCombat.streak.set(String(cast.playerId), resolved.streak);
+        const selfId = String(myId);
+        const claimedSelf = claimed.find((hit) => hit.id === selfId);
+        const localSelf = resolved.hits.find((hit) => hit.id === selfId);
+        if (claimedSelf && !localSelf) log("Cast verify: claim hits me, local shape does not");
+        if (!claimedSelf && localSelf) log("Cast verify: local shape hits me, claim does not");
+        if (claimedSelf || localSelf) {
+            damageSelf(
+                claimedSelf ? claimedSelf.amount : localSelf.amount,
+                cast.playerId,
+                claimedSelf ? claimedSelf.crit : localSelf.crit,
+            );
+        }
+        const shown = claimed.length ? claimed : resolved.hits;
+        for (const hit of shown) {
+            if (hit.id === selfId) continue;
+            const target = players.get(hit.id);
+            if (target) {
+                engine?.showDamage?.({ x: target.x, y: target.y, amount: hit.amount, crit: hit.crit });
+            }
+        }
+    }
+    playSkillCast(cast);
+}
+
+function updateCombatTimers(dt) {
+    if (!started || !skillCombat.ready) return;
+    if (selfState.downed && battleClock >= (Number(selfState.downedUntil) || 0)) {
+        selfState.downed = false;
+        selfState.dead = true;
+        selfState.respawnAt = battleClock + respawnSeconds();
+        const record = players.get(String(myId));
+        if (record) {
+            record.downed = false;
+            record.dead = true;
+            record.respawnAt = selfState.respawnAt;
+        }
+        broadcastCombatState();
+        setHudHint(`你阵亡了：${respawnSeconds()} 秒后在出生点复活`);
+        renderPlayers();
+    }
+    if (selfState.dead && battleClock >= (Number(selfState.respawnAt) || 0)) {
+        respawnSelf();
+    }
+    updateRescue(dt);
+}
+
+function respawnSelf() {
+    selfState.dead = false;
+    selfState.downed = false;
+    selfState.downedUntil = 0;
+    selfState.respawnAt = 0;
+    selfState.hp = Number(selfState.maxHp) || championMaxHp(selfState.champion);
+    const spawn = skillCombat.spawns.get(String(myId));
+    if (spawn) {
+        selfState.x = spawn.x;
+        selfState.y = spawn.y;
+        engine?.teleport(spawn.x, spawn.y);
+    }
+    const record = players.get(String(myId));
+    if (record) {
+        record.dead = false;
+        record.downed = false;
+        record.hp = selfState.hp;
+        record.x = selfState.x;
+        record.y = selfState.y;
+    }
+    // Remotes hold the old death position until a fresh frame arrives.
+    lastSentDirection = { dx: 0, dy: 0 };
+    wasMoving = false;
+    sendPositionFrame(false);
+    broadcastCombatState();
+    setHudHint("回到出生点了");
+    renderPlayers();
+}
+
+function downedTeammateInRange() {
+    let best = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    players.forEach((record, id) => {
+        if (String(id) === String(myId) || !record.downed) return;
+        if (record.team && selfState.team && record.team !== selfState.team) return;
+        const away = Math.hypot(Number(record.x) - selfState.x, Number(record.y) - selfState.y);
+        if (away <= COMBAT_RESCUE_RANGE && away < bestDistance) {
+            best = { id: String(id), name: record.name || "队友", record };
+            bestDistance = away;
+        }
+    });
+    return best;
+}
+
+function resetRescue() {
+    skillCombat.rescue.targetId = null;
+    skillCombat.rescue.progress = 0;
+}
+
+function updateRescue(dt) {
+    // 面前有炸弹/正在安置时，F 优先给爆破规则（救援让位）。
+    if (bombState.busy) return;
+    if (selfState.downed || selfState.dead) {
+        if (skillCombat.rescue.targetId) {
+            resetRescue();
+            setRescueHint("");
+        }
+        return;
+    }
+    const target = downedTeammateInRange();
+    const dir = getInputDirection();
+    const standingStill = dir.dx === 0 && dir.dy === 0;
+    if (!target || !keys.has("f") || !standingStill) {
+        if (skillCombat.rescue.targetId) {
+            resetRescue();
+            setRescueHint("");
+        }
+        return;
+    }
+    if (skillCombat.rescue.targetId !== target.id) {
+        skillCombat.rescue.targetId = target.id;
+        skillCombat.rescue.progress = 0;
+    }
+    skillCombat.rescue.progress += dt;
+    const left = Math.max(0, COMBAT_RESCUE_SECONDS - skillCombat.rescue.progress);
+    setRescueHint(`按住 F 救起 ${target.name}（${left.toFixed(1)}s）`);
+    if (skillCombat.rescue.progress >= COMBAT_RESCUE_SECONDS) {
+        reviveTeammate(target);
+        resetRescue();
+        setRescueHint("");
+    }
+}
+
+function reviveTeammate(target) {
+    const record = target.record;
+    const max = Number(record.maxHp) || championMaxHp(record.champion);
+    const hp = Math.max(1, Math.round(max * COMBAT_REVIVE_HP_RATIO));
+    record.hp = hp;
+    record.maxHp = max;
+    record.downed = false;
+    record.dead = false;
+    record.downedUntil = 0;
+    battleSend({ type: "rescued", playerId: target.id, rescuerId: String(myId), hp });
+    renderPlayers();
+    log(`Rescued ${target.name}`);
+}
+
+function applyRescued(msg) {
+    const id = String(msg.playerId);
+    if (id === String(myId)) {
+        if (!selfState.downed) return;
+        selfState.downed = false;
+        selfState.dead = false;
+        selfState.downedUntil = 0;
+        selfState.hp = Number(msg.hp) ||
+            Math.round((Number(selfState.maxHp) || championMaxHp(selfState.champion)) * COMBAT_REVIVE_HP_RATIO);
+        const record = players.get(String(myId));
+        if (record) {
+            record.downed = false;
+            record.dead = false;
+            record.hp = selfState.hp;
+        }
+        broadcastCombatState();
+        setHudHint("队友把你救起来了");
+        renderPlayers();
+        return;
+    }
+    const record = players.get(id);
+    if (!record) return;
+    record.downed = false;
+    record.dead = false;
+    record.hp = Number(msg.hp) || record.hp;
+    renderPlayers();
+}
+
+/** The rescue hint is refreshed every frame, so unlike setHudHint it never auto-hides. */
+function setRescueHint(text) {
+    if (!dom.hudHint) return;
+    dom.hudHint.textContent = text || "";
+}
+
+/* ====================================================================== *
+ *  5v5 双向爆破（bomb / demolition mode）
+ *
+ *  规则见用户提供的《5v5 双向爆破》规则页；计时/状态机全部在
+ *  src/battle/bomb-mode.js（纯函数）。这里只做三件事：
+ *   1. 本地玩家的 F 交互（拾取 / 放下 / 安置 / 拆除）与进度读条；
+ *   2. 把离散动作以 bomb_event 广播，接收方按同一状态机重放；
+ *   3. 模式 HUD（对局时钟、炸弹倒计时、目标提示、横幅）。
+ *
+ *  网络上一律传“时长”而不是绝对时间：battleClock 各端不同步，传绝对
+ *  时间会让接收端算出错误的引信剩余时间。
+ * ====================================================================== */
+
+function bombTeamOf(team) {
+    return team === "B" ? "B" : "A";
+}
+
+function teamName(side) {
+    return side === "A" ? "蓝方" : "红方";
+}
+
+function zoneCenter(zone) {
+    return {
+        x: (Number(zone.x) + Number(zone.w) / 2) * TILE_SIZE,
+        y: (Number(zone.y) + Number(zone.h) / 2) * TILE_SIZE,
+    };
+}
+
+/** world 坐标是否落在 {x,y,w,h}（单位：格）的区域内。 */
+function pointInZone(worldX, worldY, zone) {
+    if (!zone) return false;
+    const x = worldX / TILE_SIZE;
+    const y = worldY / TILE_SIZE;
+    return x >= zone.x && x <= zone.x + zone.w && y >= zone.y && y <= zone.y + zone.h;
+}
+
+function normalizeBaseZones(raw) {
+    const parseZone = (zone) => {
+        if (!Array.isArray(zone) || zone.length < 4) return null;
+        const [x, y, w, h] = zone.map(Number);
+        if (![x, y, w, h].every((value) => Number.isFinite(value))) return null;
+        if (w <= 0 || h <= 0) return null;
+        return { x, y, w, h };
+    };
+    const read = (entry) => {
+        if (!entry) return null;
+        const spawn = parseZone(entry.spawn);
+        const plant = parseZone(entry.plant);
+        return spawn && plant ? { spawn, plant } : null;
+    };
+    const a = read(raw && raw.A);
+    const b = read(raw && raw.B);
+    return a && b ? { A: a, B: b } : null;
+}
+
+function blockWalkable(tileX, tileY, size) {
+    for (let ty = tileY; ty < tileY + size; ty += 1) {
+        for (let tx = tileX; tx < tileX + size; tx += 1) {
+            const terrain = terrainAt(tx, ty);
+            if (terrain === "wall" || terrain === "water") return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * bases.json 缺图时的兜底：在离四个角最近的 5×5 全可走方块上开出生室，
+ * 安置区向地图中心收一档，保证地图没有配置时仍能正常开局。
+ */
+function computeBaseZonesFallback() {
+    const size = BOMB_RULES.plantZoneTiles;
+    const spotFor = (targetX, targetY) => {
+        let best = null;
+        for (let ty = 1; ty + size < mapHeight - 1; ty += 2) {
+            for (let tx = 1; tx + size < mapWidth - 1; tx += 2) {
+                if (!blockWalkable(tx, ty, size)) continue;
+                const cx = tx + size / 2;
+                const cy = ty + size / 2;
+                const d = (cx - targetX) ** 2 + (cy - targetY) ** 2;
+                if (!best || d < best.d) best = { d, tx, ty };
+            }
+        }
+        return best ? [best.tx, best.ty, size, size] : [1, 1, size, size];
+    };
+    return {
+        A: { spawn: spotFor(4, 4), plant: spotFor(mapWidth * 0.3, mapHeight * 0.3) },
+        B: { spawn: spotFor(mapWidth - 4, mapHeight - 4), plant: spotFor(mapWidth * 0.7, mapHeight * 0.7) },
+    };
+}
+
+async function loadBaseZones(mapName) {
+    try {
+        const response = await fetch("/maps/bases.json", { cache: "no-cache" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const all = await response.json();
+        const zones = normalizeBaseZones(all && all[mapName]);
+        if (zones) return zones;
+        log(`bomb：${mapName} 没有出生 / 安置区配置，使用地图四角兜底。`);
+    } catch (error) {
+        log("bomb：读取 /maps/bases.json 失败：" + (error && error.message ? error.message : String(error)));
+    }
+    return computeBaseZonesFallback();
+}
+
+function teamSpawnZone(team) {
+    return bombState.zones ? bombState.zones[bombTeamOf(team)].spawn : null;
+}
+
+function teamPlantZone(team) {
+    return bombState.zones ? bombState.zones[bombTeamOf(team)].plant : null;
+}
+
+/** 敌方的出生室（本地玩家不可进入）。 */
+function enemySpawnZone() {
+    return bombState.zones ? bombState.zones[otherSide(bombTeamOf(selfState.team))].spawn : null;
+}
+
+function inOwnSpawn() {
+    return pointInZone(selfState.x, selfState.y, teamSpawnZone(selfState.team));
+}
+
+function inEnemyPlantZone(x = selfState.x, y = selfState.y) {
+    if (!bombState.zones) return false;
+    return pointInZone(x, y, bombState.zones[otherSide(bombTeamOf(selfState.team))].plant);
+}
+
+function startBombMatch() {
+    if (!bombMode || bombState.finished) return;
+    // 倒计时结束和收到对端 game_start 可能各触发一次，第二次必须复用原状态，
+    // 否则炸弹会被重置回台座、对局时钟重新计时。
+    if (bombState.match) return;
+    if (!bombState.zones) bombState.zones = computeBaseZonesFallback();
+    const zones = bombState.zones;
+    const spawnA = zoneCenter(zones.A.spawn);
+    const spawnB = zoneCenter(zones.B.spawn);
+    bombState.match = createBombMatch({
+        clock: battleClock,
+        pedestals: { A: { ...spawnA }, B: { ...spawnB } },
+    });
+    bombState.ready = true;
+    bombState.busy = false;
+    bombState.finished = false;
+    bombState.plant.active = false;
+    bombState.plant.progress = 0;
+    bombState.defuse.active = false;
+    bombState.defuse.progress = 0;
+    // 复活点跟着出生室走，避免用旧地图的 spawn 列表复活到基地外。
+    for (const [id, player] of players) {
+        skillCombat.spawns.set(String(id), player.team === "B" ? { ...spawnB } : { ...spawnA });
+    }
+    skillCombat.spawns.set(String(myId), selfState.team === "B" ? { ...spawnB } : { ...spawnA });
+    const own = teamSpawnZone(selfState.team);
+    if (own) {
+        const center = zoneCenter(own);
+        engine?.teleport(center.x, center.y);
+    }
+    renderBombHud();
+    log(`Bomb mode ready on ${battlefield}.`);
+}
+
+function localBomb() {
+    return bombState.match ? bombState.match.bombs[bombTeamOf(selfState.team)] : null;
+}
+
+/** 掉落点落进水域/墙里时，挪到最近的合法格（以掉落者位置为中心向外找）。 */
+function bombDropSpot(worldX, worldY) {
+    const tileX = Math.floor(worldX / TILE_SIZE);
+    const tileY = Math.floor(worldY / TILE_SIZE);
+    const walkable = (tx, ty) => {
+        const terrain = terrainAt(tx, ty);
+        return terrain !== "wall" && terrain !== "water";
+    };
+    if (walkable(tileX, tileY)) return { x: worldX, y: worldY };
+    for (let radius = 1; radius <= 12; radius += 1) {
+        for (let dy = -radius; dy <= radius; dy += 1) {
+            for (let dx = -radius; dx <= radius; dx += 1) {
+                if (Math.abs(dx) !== radius && Math.abs(dy) !== radius) continue;
+                if (!walkable(tileX + dx, tileY + dy)) continue;
+                return { x: (tileX + dx + 0.5) * TILE_SIZE, y: (tileY + dy + 0.5) * TILE_SIZE };
+            }
+        }
+    }
+    return { x: worldX, y: worldY };
+}
+
+function bombEvent(action, data = {}) {
+    battleSend({ type: BOMB_MODE_MESSAGE_TYPE, action, ...data });
+}
+
+function nearbomb(bomb, rangeTiles) {
+    return distance(selfState, bomb) <= TILE_SIZE * rangeTiles;
+}
+
+/** 拆除要求“与炸弹之间没有实墙”，沿连线每 8px 采样一次墙体。 */
+function wallBetween(from, to) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8));
+    for (let i = 1; i < steps; i += 1) {
+        const x = from.x + (dx * i) / steps;
+        const y = from.y + (dy * i) / steps;
+        if (getMapCellByWorld(x, y) === "B") return true;
+    }
+    return false;
+}
+
+function cancelBombInteraction() {
+    bombState.plant.active = false;
+    bombState.plant.progress = 0;
+    bombState.defuse.active = false;
+    bombState.defuse.progress = 0;
+}
+
+/** 携带者阵亡 / 断线（页面卸载）时把炸弹掉在脚边。 */
+function dropCarriedBomb() {
+    const match = bombState.match;
+    if (!match) return;
+    const bomb = localBomb();
+    if (!bomb || bomb.state !== "carried" || String(bomb.carrierId) !== String(myId)) return;
+    const spot = bombDropSpot(selfState.x, selfState.y);
+    if (!dropBomb(match, bomb.side, spot.x, spot.y)) return;
+    cancelBombInteraction();
+    bombEvent("drop", { side: bomb.side, x: spot.x, y: spot.y });
+}
+
+/** 开始一次拆除读条（同一人连续 10s，移动/松手清零）。 */
+function beginDefuse(enemyBomb) {
+    bombState.defuse.active = true;
+    bombState.defuse.progress = 0;
+    bombState.defuse.targetSide = enemyBomb.side;
+    bombState.defuse.anchorX = selfState.x;
+    bombState.defuse.anchorY = selfState.y;
+    setStatus("Defusing");
+}
+
+/** 炸弹在 1.6 格内、中间没有实墙，才算能拆。 */
+function canDefuse(enemyBomb) {
+    return (
+        enemyBomb &&
+        enemyBomb.state === "planted" &&
+        nearbomb(enemyBomb, BOMB_RULES.defuseRangeTiles) &&
+        !wallBetween(selfState, enemyBomb)
+    );
+}
+
+/** F 按下：按优先级处理 拆除 / 放下 / 拾取 / 开始安置。 */
+function bombInteractPress() {
+    if (!bombMode || !bombState.match || bombState.match.over || bombState.busy) return false;
+    const match = bombState.match;
+    const myTeam = bombTeamOf(selfState.team);
+    const bomb = match.bombs[myTeam];
+
+    // 0. 规则页：携带自家炸弹的玩家同样可以拆弹。敌方炸弹在拆除范围内时
+    //    优先进入拆除读条；只有不在拆除范围内才落到“安置 / 放下”。
+    const enemyBombCarried = match.bombs[otherSide(myTeam)];
+    if (
+        bomb.state === "carried" &&
+        String(bomb.carrierId) === String(myId) &&
+        !inEnemyPlantZone() &&
+        canDefuse(enemyBombCarried)
+    ) {
+        if (!bombState.defuse.active) beginDefuse(enemyBombCarried);
+        return true;
+    }
+
+    // 1. 自己携带：在敌方安置区里就起手安置，否则放下。
+    if (bomb.state === "carried" && String(bomb.carrierId) === String(myId)) {
+        if (bombState.plant.active) return true;
+        if (inEnemyPlantZone()) {
+            if (!canPlantNow(match, battleClock)) {
+                setBombBanner("加时可以拆弹，但不能重新开始安置", "info");
+                return true;
+            }
+            bombState.plant.active = true;
+            bombState.plant.progress = 0;
+            bombState.plant.startedAt = battleClock;
+            return true;
+        }
+        const spot = bombDropSpot(selfState.x, selfState.y);
+        if (!dropBomb(match, myTeam, spot.x, spot.y)) return true;
+        cancelBombInteraction();
+        bombEvent("drop", { side: myTeam, x: spot.x, y: spot.y });
+        setStatus("Bomb dropped");
+        return true;
+    }
+
+    // 2. 台座上的本方炸弹 / 地上的掉落炸弹：拾取。
+    if ((bomb.state === "home" || bomb.state === "dropped") && nearbomb(bomb, 1.6)) {
+        if (!pickUp(match, myTeam, String(myId), bomb.x, bomb.y)) return true;
+        bombEvent("pickup", { side: myTeam, playerId: String(myId), x: bomb.x, y: bomb.y });
+        setStatus("Bomb picked up");
+        return true;
+    }
+
+    // 3. 敌方已安置的炸弹：1.6 格内、中间无实墙，开始连续拆除。
+    const enemyBomb = match.bombs[otherSide(myTeam)];
+    if (canDefuse(enemyBomb)) {
+        beginDefuse(enemyBomb);
+        return true;
+    }
+    return false;
+}
+
+function updateBombState(dt) {
+    if (!bombMode || !bombState.match) return;
+    const match = bombState.match;
+    updateLocalBombActions(dt);
+    const activePlant =
+        bombState.plant.active && localBomb() && localBomb().state === "carried" && canPlantNow(match, battleClock);
+    const events = tickBombMatch(match, battleClock, activePlant);
+    if (match.over && !bombState.finished) {
+        finishBombMatch({ winner: match.winner, reason: match.reason });
+    } else {
+        for (const event of events) {
+            if (event.type === "exploded") {
+                log(`Bomb exploded: side ${event.side}`);
+            } else if (event.type === "returned") {
+                setBombBanner(`${teamName(event.side)}的炸弹已回到炸弹台`, "info");
+            }
+        }
+    }
+    renderBombHud();
+}
+
+/** 读条推进：安置 5s、拆除 10s；移动 / 松手 / 阵亡会打断并清零。 */
+function updateLocalBombActions(dt) {
+    const match = bombState.match;
+    const myTeam = bombTeamOf(selfState.team);
+    const bomb = match.bombs[myTeam];
+
+    if (bombState.plant.active) {
+        const ok =
+            bomb.state === "carried" &&
+            String(bomb.carrierId) === String(myId) &&
+            inEnemyPlantZone() &&
+            canPlantNow(match, battleClock) &&
+            !selfState.downed &&
+            !selfState.dead &&
+            !match.over;
+        if (!ok) {
+            cancelBombInteraction();
+        } else {
+            bombState.plant.progress += dt;
+            if (bombState.plant.progress >= BOMB_RULES.plantSeconds) {
+                const plantElapsed = battleClock - bombState.plant.startedAt;
+                const planted = plantBomb(
+                    match,
+                    myTeam,
+                    String(myId),
+                    selfState.x,
+                    selfState.y,
+                    battleClock,
+                    bombState.plant.startedAt,
+                );
+                bombState.plant.active = false;
+                bombState.plant.progress = 0;
+                if (planted) {
+                    bombEvent("plant", {
+                        side: myTeam,
+                        playerId: String(myId),
+                        x: selfState.x,
+                        y: selfState.y,
+                        fuseSeconds: BOMB_RULES.fuseSeconds,
+                        // 接收端用自己的时钟重放，只传“读条持续了多久”。
+                        elapsed: plantElapsed,
+                    });
+                    setBombBanner(`${teamName(myTeam)}炸弹已安置，${BOMB_RULES.fuseSeconds}s 后引爆`, "danger");
+                    setStatus("Bomb planted");
+                }
+            }
+        }
+    }
+
+    if (bombState.defuse.active) {
+        const targetSide = bombState.defuse.targetSide;
+        const target = targetSide ? match.bombs[targetSide] : null;
+        const ok =
+            target &&
+            target.state === "planted" &&
+            nearbomb(target, BOMB_RULES.defuseRangeTiles) &&
+            !wallBetween(selfState, target) &&
+            !selfState.downed &&
+            !selfState.dead &&
+            !match.over;
+        if (!ok) {
+            cancelBombInteraction();
+        } else {
+            const moved = Math.hypot(
+                selfState.x - (bombState.defuse.anchorX || selfState.x),
+                selfState.y - (bombState.defuse.anchorY || selfState.y),
+            );
+            if (moved > 2) {
+                cancelBombInteraction();
+            } else {
+                bombState.defuse.progress += dt;
+                if (bombState.defuse.progress >= BOMB_RULES.defuseSeconds) {
+                    const defused = defuseBomb(match, targetSide, battleClock);
+                    cancelBombInteraction();
+                    if (defused) {
+                        bombEvent("defuse", { side: targetSide, by: String(myId) });
+                        setBombBanner(`已拆除${teamName(targetSide)}炸弹`, "safe");
+                        setStatus("Bomb defused");
+                    }
+                }
+            }
+        }
+    }
+}
+
+function handleBombEvent(msg) {
+    const match = bombState.match;
+    if (!match || !msg) return;
+    // 结算也要同步：各端时钟不同，先到引爆时刻的客户端把结果广播出去，
+    // 其余端直接收尾，避免同一局在不同屏幕上显示不同胜负。
+    if (msg.action === "end") {
+        finishBombMatch({ winner: msg.winner, reason: msg.reason }, false);
+        return;
+    }
+    if (!msg.side || !match.bombs[msg.side]) return;
+    const side = msg.side;
+    const bomb = match.bombs[side];
+
+    if (msg.action === "pickup") {
+        if (!msg.playerId) return;
+        pickUp(match, side, String(msg.playerId), Number(msg.x) || bomb.x, Number(msg.y) || bomb.y);
+        return;
+    }
+    if (msg.action === "drop") {
+        const spot = bombDropSpot(Number(msg.x) || bomb.x, Number(msg.y) || bomb.y);
+        if (!dropBomb(match, side, spot.x, spot.y)) return;
+        if (spot.x !== msg.x || spot.y !== msg.y) relocateBomb(match, side, spot.x, spot.y);
+        return;
+    }
+    if (msg.action === "plant") {
+        if (!msg.playerId) return;
+        const elapsed = Math.max(0, Number(msg.elapsed) || 0);
+        const startedAt = battleClock - Math.min(elapsed, BOMB_RULES.plantSeconds);
+        if (plantBomb(match, side, String(msg.playerId), Number(msg.x) || 0, Number(msg.y) || 0, battleClock, startedAt)) {
+            setBombBanner(`${teamName(side)}炸弹已安置`, "danger");
+        }
+        return;
+    }
+    if (msg.action === "defuse") {
+        if (bomb.state !== "planted") return;
+        if (defuseBomb(match, side, battleClock)) {
+            setBombBanner(`已拆除${teamName(side)}炸弹`, "safe");
+        }
+    }
+}
+
+function finishBombMatch(event = {}, broadcast = true) {
+    if (bombState.finished) return;
+    const match = bombState.match;
+    if (!match) return;
+    bombState.finished = true;
+    bombState.busy = false;
+    bombState.plant.active = false;
+    bombState.plant.progress = 0;
+    bombState.defuse.active = false;
+    bombState.defuse.progress = 0;
+    started = false;
+    const winner = event.winner || match.winner;
+    const reason = event.reason === "explode" ? "炸弹爆炸" : event.reason === "time" ? "时间到" : "对局结束";
+    const title = !winner || winner === "draw" ? "平局" : `${teamName(winner)}获胜`;
+    setBombBanner(`${title} · ${reason}`, winner === "draw" ? "info" : "danger", 0);
+    setStatus(`${title} · ${reason}`);
+    log(`Bomb match over: ${title} (${reason})`);
+    if (dom.modeBar) dom.modeBar.classList.add("is-over");
+    if (broadcast) bombEvent("end", { winner: winner || null, reason: event.reason || match.reason });
+}
+
+function formatClock(seconds) {
+    const safe = Math.max(0, Math.ceil(seconds));
+    const m = Math.floor(safe / 60);
+    const s = safe % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function setBombBanner(text, tone = "info", timeout = 4200) {
+    if (!dom.bombBanner) return;
+    dom.bombBanner.textContent = text;
+    dom.bombBanner.dataset.tone = tone;
+    dom.bombBanner.hidden = false;
+    if (bombState.bannerTimer) clearTimeout(bombState.bannerTimer);
+    bombState.bannerTimer = null;
+    if (timeout > 0) {
+        bombState.bannerTimer = setTimeout(() => {
+            if (dom.bombBanner) dom.bombBanner.hidden = true;
+            bombState.bannerTimer = null;
+        }, timeout);
+    }
+}
+
+function updateBombPrompt(text, progress) {
+    if (!dom.bombPrompt) return;
+    if (!text) {
+        dom.bombPrompt.hidden = true;
+        if (dom.bombPromptFill) dom.bombPromptFill.style.width = "0%";
+        return;
+    }
+    dom.bombPrompt.hidden = false;
+    if (dom.bombPromptText && dom.bombPromptText.textContent !== text) {
+        dom.bombPromptText.textContent = text;
+    }
+    if (dom.bombPromptFill) {
+        const ratio = progress == null ? 0 : Math.max(0, Math.min(1, progress));
+        dom.bombPromptFill.style.width = `${Math.round(ratio * 100)}%`;
+    }
+}
+
+function renderBombHud() {
+    if (!bombMode || !bombState.match) return;
+    const match = bombState.match;
+    const myTeam = bombTeamOf(selfState.team);
+    if (dom.modeBar) dom.modeBar.hidden = false;
+
+    if (dom.modeClock) {
+        const text = match.over
+            ? "对局结束"
+            : `${match.overtime ? "加时 " : ""}${formatClock(matchRemaining(match, battleClock))}`;
+        if (dom.modeClock.textContent !== text) dom.modeClock.textContent = text;
+        dom.modeClock.classList.toggle("is-overtime", !!match.overtime && !match.over);
+    }
+
+    for (const side of ["A", "B"]) {
+        const bomb = match.bombs[side];
+        const chip = side === "A" ? dom.modeBombA : dom.modeBombB;
+        if (!chip) continue;
+        const show = bomb.state !== "home";
+        chip.hidden = !show;
+        if (!show) continue;
+        const fuse = fuseRemaining(match, side, battleClock);
+        const text = bomb.state === "planted" ? `炸弹 ${Math.ceil(fuse)}s` : bombStateLabel(bomb);
+        if (chip.textContent !== text) chip.textContent = text;
+        chip.dataset.side = side;
+        chip.classList.toggle("is-critical", bomb.state === "planted" && fuse <= 15);
+    }
+
+    if (dom.modeObjective) {
+        const theirBomb = match.bombs[otherSide(myTeam)];
+        const ourBomb = match.bombs[myTeam];
+        let text = "把炸弹运到敌方安置区并安置";
+        if (theirBomb.state === "planted") {
+            text = ourBomb.state === "planted" ? "拆除敌方炸弹 · 保护我方炸弹" : "拆除敌方炸弹";
+        } else if (ourBomb.state === "planted") {
+            text = "保护我方炸弹";
+        }
+        if (dom.modeObjective.textContent !== text) dom.modeObjective.textContent = text;
+    }
+
+    if (bombState.plant.active) {
+        updateBombPrompt(
+            `安置中 ${Math.min(BOMB_RULES.plantSeconds, bombState.plant.progress).toFixed(1)} / ${BOMB_RULES.plantSeconds}s`,
+            bombState.plant.progress / BOMB_RULES.plantSeconds,
+        );
+    } else if (bombState.defuse.active) {
+        updateBombPrompt(
+            `拆除中 ${Math.min(BOMB_RULES.defuseSeconds, bombState.defuse.progress).toFixed(1)} / ${BOMB_RULES.defuseSeconds}s`,
+            bombState.defuse.progress / BOMB_RULES.defuseSeconds,
+        );
+    } else {
+        const myBomb = match.bombs[myTeam];
+        const enemyBomb = match.bombs[otherSide(myTeam)];
+        if (myBomb.state === "carried" && String(myBomb.carrierId) === String(myId)) {
+            updateBombPrompt(inEnemyPlantZone() ? "按住 F 安置炸弹" : "按 F 放下炸弹");
+        } else if ((myBomb.state === "home" || myBomb.state === "dropped") && nearbomb(myBomb, 1.6)) {
+            updateBombPrompt("按 F 拾取炸弹");
+        } else if (enemyBomb.state === "planted" && nearbomb(enemyBomb, BOMB_RULES.defuseRangeTiles)) {
+            updateBombPrompt("按住 F 拆除炸弹");
+        } else {
+            updateBombPrompt("");
+        }
+    }
+}
+
+/** 渲染层覆盖数据：已安置炸弹（带引信）与可见携带者。 */
+function buildBombOverlay() {
+    if (!bombMode || !bombState.match) return null;
+    const match = bombState.match;
+    const myTeam = bombTeamOf(selfState.team);
+    const carriers = [];
+    const planted = [];
+    for (const side of ["A", "B"]) {
+        const bomb = match.bombs[side];
+        if (bomb.state === "planted") {
+            planted.push({
+                side,
+                x: bomb.x,
+                y: bomb.y,
+                fuseLeft: fuseRemaining(match, side, battleClock),
+            });
+        }
+        if (bomb.state === "carried" && bomb.carrierId) {
+            const id = String(bomb.carrierId);
+            const carrier = id === String(myId) ? selfState : players.get(id);
+            if (!carrier) continue;
+            // 队友始终可见；敌人只有当事人未被草丛隐藏时才显示携弹标记。
+            if (side !== myTeam && hiddenPlayerIds.has(id)) continue;
+            carriers.push({ id, x: Number(carrier.x) || 0, y: Number(carrier.y) || 0 });
+        }
+    }
+    return { carriers, planted };
+}
+
+function respawnSeconds() {
+    return bombMode ? BOMB_RULES.respawnSeconds : COMBAT_RESPAWN_SECONDS;
+}
+
+function markSlotCooling(slot, seconds) {
+    if (!dom.inventory || !(seconds > 0)) return;
+    const button = dom.inventory.querySelector(`.inventory-slot[data-slot="${slot}"]`);
+    if (!button) return;
+    button.classList.add("is-cooling");
+    button.dataset.cooldown = `${Math.ceil(seconds)}s`;
+    clearTimeout(cooldownTimers.get(slot));
+    cooldownTimers.set(slot, setTimeout(() => {
+        button.classList.remove("is-cooling");
+        delete button.dataset.cooldown;
+        cooldownTimers.delete(slot);
+    }, seconds * 1000));
+}
+
 function getMapCell(tileX, tileY) {
     if (tileX < 0 || tileX >= mapWidth || tileY < 0 || tileY >= mapHeight) {
         return DEFAULT_TILE;
@@ -2061,7 +3369,7 @@ function sanitizeMapName(mapName) {
 
 // Expose the top-level bindings so the other classic-era modules, which
 // read each other by bare name, keep resolving through the global object.
-Object.assign(window, { BASIC_MOVE_SPEED, BATTLE_PROTOCOL, BLOCK_TILE, DEFAULT_MAP, DEFAULT_TILE, DIAGONAL_SPEED_MULTIPLIER, GAMEPAD_DEADZONE, PLAYER_HITBOX_RADIUS, PLAYER_HITBOX_RADIUS_SQUARED, SEND_INTERVAL_MS, SelfUpdaateMessageCount, Speed_multifier, TILE_IMAGES, WATER_SPEED_MULTIPLIER, applyCredit, applyGameState, applyGamepadDeadzone, applyInitialPlayers, applyMovementResult, hideChampionPick, showChampionPick, startChampionBattle, battlePeerIds, battlePlayers, beginChampionPick, battleSend, beginAutomaticStart, bindEvents, bindGamepadEvents, bindInventoryEvents, buildGameState, buildMovementRoutes, cacheDom, circleIntersectsTile, championByPlayer, championPickState, clamp, countdownActive, countdownStartedAt, countdownTimer, debugState, decodePositionFrame, distance, dom, encodePositionFrame, finalizeMovementVote, findShortestRoute, finishNetHandoff, formatLatency, frameStats, gameLoop, gamepadButtonAxis, gamepadState, getGamepadButtonSlot, getGamepadInventorySlot, getInputDirection, getMapCell, getMapCellByWorld, handleInventoryKey, handleMessage, handlePositionFrame, hashCode, indexPlayersByPeer, inventoryState, isBlockedByTile, isTile, keys, lastFrameTime, lastSendTime, listGamepads, log, mapRows, movementResults, movementVoteThreshold, movementVotes, myId, netHandoffComplete, netStats, peerToPlayer, playerCredits, playerLatency, players, pollGamepad, readBattleSession, readPlayerPos, readStickAxes, receiveMovementVote, reconnectTimers, recordMovementVote, refreshGamepadPicker, relayBattleEnvelope, renderChampionPick, renderDebugRoutes, renderSkillSlots, routeLength, rtcExpectedPeerIds, rtcReady, sanitizeMapName, schedulePeerReconnect, seenBattleMessages, selectInventorySlot, sendBattleEnvelope, sendPositionFrame, sessionId, setStatus, showInventory, smoothRoute, started, tileKey, uniquePeerIds, updateDebugOverlay, updateSelfMovement, updateSinglePlayer, validateRemoteMovement, validatedMoveMessages, webrtcReadyPeers, worldToTile });
+Object.assign(window, { BASIC_MOVE_SPEED, BATTLE_PROTOCOL, battleClock, castSkill, skillCombat, damageSelf, initCombatState, handleSkillCast, respawnSelf, reviveTeammate, BLOCK_TILE, DEFAULT_MAP, DEFAULT_TILE, DIAGONAL_SPEED_MULTIPLIER, GAMEPAD_DEADZONE, PLAYER_HITBOX_RADIUS, PLAYER_HITBOX_RADIUS_SQUARED, SEND_INTERVAL_MS, SelfUpdaateMessageCount, Speed_multifier, TILE_IMAGES, WATER_SPEED_MULTIPLIER, applyCredit, applyGameState, applyGamepadDeadzone, applyInitialPlayers, applyMovementResult, hideChampionPick, showChampionPick, startChampionBattle, battlePeerIds, battlePlayers, beginChampionPick, battleSend, beginAutomaticStart, bindEvents, bindGamepadEvents, bindInventoryEvents, buildGameState, buildMovementRoutes, cacheDom, circleIntersectsTile, championByPlayer, championPickState, bombState, clamp, countdownActive, countdownStartedAt, countdownTimer, debugState, decodePositionFrame, distance, dom, encodePositionFrame, finalizeMovementVote, findShortestRoute, finishNetHandoff, formatLatency, frameStats, gameLoop, gamepadButtonAxis, gamepadState, getGamepadButtonSlot, getGamepadInventorySlot, getInputDirection, getMapCell, getMapCellByWorld, handleInventoryKey, handleMessage, handlePositionFrame, hashCode, hudState, initResourceHud, indexPlayersByPeer, inventoryState, hiddenPlayerIds, isBlockedByTile, isTile, keys, lastFrameTime, lastSendTime, listGamepads, log, mapRows, movementResults, movementVoteThreshold, movementVotes, myId, netHandoffComplete, netStats, peerToPlayer, playerCredits, playerLatency, players, pollGamepad, readBattleSession, readPlayerPos, readStickAxes, receiveMovementVote, reconnectTimers, recordMovementVote, refreshGamepadPicker, relayBattleEnvelope, renderChampionPick, renderDebugRoutes, renderSkillSlots, routeLength, rtcExpectedPeerIds, rtcReady, sanitizeMapName, schedulePeerReconnect, seenBattleMessages, selectInventorySlot, sendBattleEnvelope, sendPositionFrame, sessionId, setStatus, showInventory, smoothRoute, started, terrainAt, tileKey, uniquePeerIds, updateVisibility, updateDebugOverlay, updateSelfMovement, updateSinglePlayer, validateRemoteMovement, validatedMoveMessages, webrtcReadyPeers, worldToTile });
 Object.defineProperty(window, "TILE_SIZE", { get: () => TILE_SIZE, set: (value) => { TILE_SIZE = value; }, configurable: true });
 Object.defineProperty(window, "mapWidth", { get: () => mapWidth, set: (value) => { mapWidth = value; }, configurable: true });
 Object.defineProperty(window, "mapHeight", { get: () => mapHeight, set: (value) => { mapHeight = value; }, configurable: true });
